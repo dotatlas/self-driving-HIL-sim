@@ -1,0 +1,66 @@
+"""The things in the world besides the car: one small base class, one level of subclasses (D12)."""
+
+import math
+from dataclasses import dataclass
+
+from hilsim.geometry import Point, rect_corners
+from hilsim.path import Path
+
+PEDESTRIAN_SIZE = 0.5  # m, a pedestrian's square footprint
+
+
+@dataclass
+class Thing:
+    """What every world object shares: a pose and a rectangular footprint."""
+
+    x: float
+    y: float
+    heading: float
+    length: float
+    width: float
+
+    def corners(self) -> list[Point]:
+        """Return the footprint corners, for collisions, the lidar and drawing."""
+        return rect_corners(self.x, self.y, self.heading, self.length, self.width)
+
+    def step(self, dt: float) -> None:
+        """Do nothing: most things stay where they are. World.step calls it on every thing."""
+
+
+class Building(Thing):
+    """A building: a rectangle the car must not touch."""
+
+
+class Obstacle(Thing):
+    """A static obstacle on or beside the road, such as a cone or a box."""
+
+
+@dataclass
+class Pedestrian(Thing):
+    """A person who walks along a path at their own speed, and turns back at each end."""
+
+    path: Path
+    speed: float
+    along: float = 0.0
+    direction: int = 1  # 1 walks toward the path's end, -1 back toward its start
+
+    @classmethod
+    def on_path(cls, path: Path, speed: float, along: float = 0.0, direction: int = 1):
+        """Return a pedestrian placed a distance along a path. The map loader calls it."""
+        walker = cls(0.0, 0.0, 0.0, PEDESTRIAN_SIZE, PEDESTRIAN_SIZE, path, speed, along, direction)
+        walker.place()
+        return walker
+
+    def place(self) -> None:
+        """Set the pose from how far along the path the pedestrian is and which way it walks."""
+        self.x, self.y, heading = self.path.at(self.along)
+        self.heading = heading if self.direction == 1 else heading + math.pi
+
+    def step(self, dt: float) -> None:
+        """Walk one time step along the path, turning back at either end."""
+        self.along += self.direction * self.speed * dt
+        if self.along >= self.path.length:
+            self.along, self.direction = 2 * self.path.length - self.along, -1
+        elif self.along <= 0.0:
+            self.along, self.direction = -self.along, 1
+        self.place()
