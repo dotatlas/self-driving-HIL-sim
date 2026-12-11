@@ -31,5 +31,5 @@ __pycache__/
 # Run output (telemetry, plots, SD log copies)
 runs/
 
-# 3D models that may not be redistributed
-assets/models/local/
+# Sprites that may not be redistributed
+assets/sprites/local/
