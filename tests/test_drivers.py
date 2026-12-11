@@ -1,0 +1,37 @@
+"""Tests for the scripted driver on the hand-made map, and the headless speed benchmark."""
+
+import time
+from pathlib import Path
+
+from hilsim.drivers import ScriptedDriver
+from hilsim.mapfile import load_map
+
+TOWN = Path(__file__).resolve().parent.parent / "maps" / "town.yaml"
+DT = 0.01
+
+
+def test_the_scripted_driver_reaches_the_destination_cleanly():
+    """On the town map the scripted driver arrives without a hit and without leaving the road."""
+    world = load_map(TOWN, seed=1)
+    driver = ScriptedDriver(world.route)
+    for _ in range(round(120 / DT)):
+        result = world.step(driver.controls(world.car), DT)
+        assert result.hit is None, f"hit {result.hit} at t={world.time:.2f} s"
+        assert not result.off_road, f"left the road at t={world.time:.2f} s"
+        if result.arrived:
+            break
+    assert result.arrived
+
+
+def test_headless_speed(capsys):
+    """Report the world's steps per second without sensors; fail only far below the target."""
+    world = load_map(TOWN, seed=1)
+    driver = ScriptedDriver(world.route)
+    steps = 5000
+    begin = time.perf_counter()
+    for _ in range(steps):
+        world.step(driver.controls(world.car), DT)
+    rate = steps / (time.perf_counter() - begin)
+    with capsys.disabled():
+        print(f"\nheadless: {rate:,.0f} steps/s (target >= 10,000)")
+    assert rate > 2000
