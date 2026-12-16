@@ -99,3 +99,46 @@ class Lidar(Sensor):
                 distance = min(self.max_range, max(0.0, world.noise.gauss(distance, self.noise)))
             distances.append(distance)
         return {"distances": tuple(distances)}
+
+
+@dataclass
+class Radar(Sensor):
+    """A front radar: the distance and closing speed of the nearest thing in its field of view.
+
+    shortcut: a thing counts when its centre is in view, and nothing hides it; fine for one lane.
+    """
+
+    name: str = "radar"
+    period_steps: int = 5  # 20 Hz
+    forward: float = 2.25  # front bumper
+    fov: float = math.radians(10)  # half-width of the field of view
+    max_range: float = 120.0
+    distance_noise: float = 0.1  # m
+    speed_noise: float = 0.1  # m/s
+
+    def measure(self, world: World) -> Reading:
+        """Return detected (0 or 1), distance and closing_speed (> 0 when the gap shrinks)."""
+        x, y, heading = self.mount_pose(world.car)
+        nearest = None
+        for thing in world.things:
+            bearing = math.atan2(thing.y - y, thing.x - x)
+            off = math.atan2(math.sin(bearing - heading), math.cos(bearing - heading))
+            if abs(off) > self.fov:
+                continue
+            corners = thing.corners()
+            edges = [(corners[i], corners[(i + 1) % 4], thing) for i in range(4)]
+            distance, hit = cast((x, y), bearing, edges, self.max_range)
+            if hit is not None and (nearest is None or distance < nearest[0]):
+                nearest = (distance, thing, bearing)
+        if nearest is None:
+            return {"detected": 0.0, "distance": self.max_range, "closing_speed": 0.0}
+        distance, thing, bearing = nearest
+        car, (vx, vy) = world.car, thing.velocity()
+        rel_x = car.speed * math.cos(car.heading) - vx
+        rel_y = car.speed * math.sin(car.heading) - vy
+        closing = rel_x * math.cos(bearing) + rel_y * math.sin(bearing)
+        return {
+            "detected": 1.0,
+            "distance": max(0.0, world.noise.gauss(distance, self.distance_noise)),
+            "closing_speed": world.noise.gauss(closing, self.speed_noise),
+        }

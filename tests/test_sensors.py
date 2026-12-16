@@ -7,7 +7,7 @@ import pytest
 
 from hilsim.car import Car, Controls
 from hilsim.path import Path
-from hilsim.sensors import Lidar, Sensor
+from hilsim.sensors import Lidar, Radar, Sensor
 from hilsim.things import Building, Obstacle, Pedestrian
 from hilsim.world import Road, World
 
@@ -67,3 +67,21 @@ def test_a_new_sensor_plugs_in_without_other_changes():
 
     world = make_world(sensors=[Lidar(), Thermometer()])
     assert world.sense()["thermometer"] == {"celsius": 20.0}
+
+
+def test_radar_sees_a_walker_coming_toward_the_car():
+    """Car at 5 m/s, walker 20 m ahead walking toward it at 1.5 m/s: closing at about 6.5 m/s."""
+    walker = Pedestrian.on_path(Path([(30, 0), (5, 0)]), speed=1.5, along=10)
+    world = make_world([walker], sensors=[Radar()])
+    world.car.speed = 5.0
+    radar = world.sense()["radar"]
+    assert radar["detected"] == 1
+    assert radar["distance"] == pytest.approx(20 - 2.25 - 0.25, abs=0.5)
+    assert radar["closing_speed"] == pytest.approx(6.5, abs=0.5)
+
+
+def test_radar_reports_nothing_when_clear_or_out_of_view():
+    """An empty road, or a box 30 degrees off to the side, gives detected = 0."""
+    for things in ([], [Obstacle(10, 6, 0, 1, 1)]):
+        radar = make_world(things, sensors=[Radar()]).sense()["radar"]
+        assert radar == {"detected": 0.0, "distance": Radar().max_range, "closing_speed": 0.0}
