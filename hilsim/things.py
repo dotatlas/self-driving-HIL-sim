@@ -26,6 +26,10 @@ class Thing:
     def step(self, dt: float) -> None:
         """Do nothing: most things stay where they are. World.step calls it on every thing."""
 
+    def velocity(self) -> tuple[float, float]:
+        """Return the velocity (vx, vy) in m/s: most things stand still. The radar reads it."""
+        return 0.0, 0.0
+
 
 class Building(Thing):
     """A building: a rectangle the car must not touch."""
@@ -50,6 +54,10 @@ class Pedestrian(Thing):
         walker = cls(0.0, 0.0, 0.0, PEDESTRIAN_SIZE, PEDESTRIAN_SIZE, path, speed, along, direction)
         walker.place()
         return walker
+
+    def velocity(self) -> tuple[float, float]:
+        """Return the walking velocity: the speed along the way the pedestrian faces."""
+        return self.speed * math.cos(self.heading), self.speed * math.sin(self.heading)
 
     def place(self) -> None:
         """Set the pose from how far along the path the pedestrian is and which way it walks."""

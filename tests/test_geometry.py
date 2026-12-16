@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from hilsim.geometry import project_on_segment, rect_corners, rects_overlap
+from hilsim.geometry import project_on_segment, ray_hit, rect_corners, rects_overlap
 from hilsim.path import Path
 
 
@@ -68,3 +68,14 @@ def test_path_project():
     path = Path([(0, 0), (10, 0), (10, 10)])
     along, sideways = path.project((12, 4))
     assert along == pytest.approx(14) and sideways == pytest.approx(2)
+
+
+def test_ray_hits_a_segment_ahead():
+    """A ray along +x from the origin meets a vertical segment at x = 5 after 5 m."""
+    assert ray_hit((0, 0), 0.0, (5, -1), (5, 1)) == pytest.approx(5)
+
+
+def test_ray_misses_segments_behind_or_beside():
+    """A segment behind the ray or off to its side is not hit."""
+    assert ray_hit((0, 0), 0.0, (-5, -1), (-5, 1)) is None
+    assert ray_hit((0, 0), 0.0, (5, 2), (5, 4)) is None

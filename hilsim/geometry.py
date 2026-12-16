@@ -36,3 +36,19 @@ def rects_overlap(a: list[Point], b: list[Point]) -> bool:
             if max(shadow_a) < min(shadow_b) or max(shadow_b) < min(shadow_a):
                 return False
     return True
+
+
+def ray_hit(origin: Point, angle: float, a: Point, b: Point) -> float | None:
+    """Return how far along a ray from origin (pointing at angle) it meets segment a-b, or None.
+
+    The lidar and the radar call it for every edge of every thing in range.
+    """
+    dx, dy = math.cos(angle), math.sin(angle)
+    ex, ey = b[0] - a[0], b[1] - a[1]
+    denom = dx * ey - dy * ex
+    if denom == 0:  # parallel: never meets
+        return None
+    ox, oy = a[0] - origin[0], a[1] - origin[1]
+    distance = (ox * ey - oy * ex) / denom  # along the ray
+    t = (ox * dy - oy * dx) / denom  # along the segment, 0 to 1
+    return distance if distance >= 0 and 0 <= t <= 1 else None

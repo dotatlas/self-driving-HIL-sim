@@ -31,3 +31,10 @@ def test_a_pedestrian_turns_back_at_the_end():
         walker.step(0.01)
     assert walker.x == pytest.approx(9)
     assert walker.heading == pytest.approx(math.pi)
+
+
+def test_velocities():
+    """A building stands still; a walker moves at its speed along its heading."""
+    assert Building(0, 0, 0, 1, 1).velocity() == (0.0, 0.0)
+    walker = Pedestrian.on_path(Path([(0, 0), (0, 10)]), speed=1.5, along=2)
+    assert walker.velocity() == pytest.approx((0, 1.5))
