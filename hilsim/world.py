@@ -1,7 +1,8 @@
 """The world: roads, things and the car, stepped together by a fixed time step (D10)."""
 
 import math
-from dataclasses import dataclass
+import random
+from dataclasses import dataclass, field
 
 from hilsim.car import Car, Controls
 from hilsim.geometry import Point, rects_overlap
@@ -45,6 +46,8 @@ class World:
     sidewalk_width: float = 2.0  # drawn beside each road; driving on it counts as off road
     name: str = ""
     time: float = 0.0  # s of simulated time
+    steps: int = 0  # steps taken; sensors count their update periods in steps
+    noise: random.Random = field(default_factory=lambda: random.Random(0))  # sensor noise only
 
     def step(self, controls: Controls, dt: float) -> StepResult:
         """Move the car and every thing by one time step, then report what happened."""
@@ -52,7 +55,12 @@ class World:
         for thing in self.things:
             thing.step(dt)
         self.time += dt
+        self.steps += 1
         return self.check()
+
+    def sense(self) -> dict:
+        """Return every sensor's latest reading by name. Call it after step(); it moves nothing."""
+        return {sensor.name: sensor.read(self) for sensor in self.car.sensors}
 
     def check(self) -> StepResult:
         """Return the collision, road, arrival and progress checks for the car where it is now."""

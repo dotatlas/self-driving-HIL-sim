@@ -51,6 +51,7 @@ class Car:
     brake: float = 0.0
     odometer: float = 0.0
     params: CarParams = field(default_factory=CarParams)
+    sensors: list = field(default_factory=list)  # Sensor objects, read by World.sense
 
     def corners(self) -> list[Point]:
         """Return the car's footprint corners, for collisions and the road check."""

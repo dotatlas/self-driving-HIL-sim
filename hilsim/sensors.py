@@ -1,0 +1,101 @@
+"""The car's sensors: one Sensor base class, one subclass per kind of sensor (D12).
+
+A new sensor is a new subclass with its own measure(), appended to car.sensors. World.sense()
+reads every sensor in the list; nothing else needs to change.
+"""
+
+import math
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from hilsim.geometry import Point, ray_hit
+from hilsim.things import Thing
+
+if TYPE_CHECKING:
+    from hilsim.car import Car
+    from hilsim.world import World
+
+type Reading = dict[str, float | tuple[float, ...]]
+type Edge = tuple[Point, Point, Thing]
+
+
+@dataclass
+class Sensor:
+    """What every sensor shares: a name, where it sits on the car, and how often it updates.
+
+    shortcut: the period counts 10 ms simulation steps; make it seconds if dt ever changes.
+    """
+
+    name: str
+    period_steps: int = 1  # update every this many steps (1 = 100 Hz at 10 ms)
+    forward: float = 0.0  # m ahead of the car's centre
+    left: float = 0.0  # m to the left of the car's centre
+    yaw: float = 0.0  # rad the sensor is turned from the car's heading
+    reading: Reading = field(default_factory=dict, init=False)
+    last_step: int | None = field(default=None, init=False)
+
+    def read(self, world: World) -> Reading:
+        """Return the latest reading, measuring again only when the sensor is due."""
+        if self.last_step is None or world.steps - self.last_step >= self.period_steps:
+            self.reading = self.measure(world)
+            self.last_step = world.steps
+        return self.reading
+
+    def mount_pose(self, car: Car) -> tuple[float, float, float]:
+        """Return the sensor's (x, y, heading) in the world, from the car's pose and the mount."""
+        c, s = math.cos(car.heading), math.sin(car.heading)
+        x = car.x + c * self.forward - s * self.left
+        y = car.y + s * self.forward + c * self.left
+        return x, y, car.heading + self.yaw
+
+    def measure(self, world: World) -> Reading:
+        """Return a fresh reading. Each subclass writes this."""
+        raise NotImplementedError
+
+
+def edges_in_range(world: World, origin: Point, max_range: float) -> list[Edge]:
+    """Return the edges of every thing that could be within max_range of origin."""
+    edges = []
+    for thing in world.things:
+        if math.dist(origin, (thing.x, thing.y)) - (thing.length + thing.width) / 2 > max_range:
+            continue
+        corners = thing.corners()
+        edges += [(corners[i], corners[(i + 1) % 4], thing) for i in range(4)]
+    return edges
+
+
+def cast(origin: Point, angle: float, edges: list[Edge], max_range: float) -> tuple:
+    """Return (distance, thing) of the nearest edge along a ray, or (max_range, None)."""
+    best, hit = max_range, None
+    for a, b, thing in edges:
+        distance = ray_hit(origin, angle, a, b)
+        if distance is not None and distance < best:
+            best, hit = distance, thing
+    return best, hit
+
+
+@dataclass
+class Lidar(Sensor):
+    """A 360-degree lidar: one flat ring of beams, each giving the distance to the nearest thing.
+
+    It does not see the road edge: real cars take lanes from their map. shortcut: one flat ring.
+    """
+
+    name: str = "lidar"
+    period_steps: int = 10  # 10 Hz, like a spinning lidar
+    beams: int = 36
+    max_range: float = 50.0
+    noise: float = 0.03  # m, standard deviation
+
+    def measure(self, world: World) -> Reading:
+        """Return the distance along each beam, beam 0 pointing where the car faces."""
+        x, y, heading = self.mount_pose(world.car)
+        edges = edges_in_range(world, (x, y), self.max_range)
+        distances = []
+        for i in range(self.beams):
+            angle = heading + 2 * math.pi * i / self.beams
+            distance, hit = cast((x, y), angle, edges, self.max_range)
+            if hit is not None:
+                distance = min(self.max_range, max(0.0, world.noise.gauss(distance, self.noise)))
+            distances.append(distance)
+        return {"distances": tuple(distances)}
