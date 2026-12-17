@@ -15,6 +15,17 @@ It is built in two parts.
 - The driver's commands no longer go straight to the car. They go over a car network to an STM32 microcontroller, the safety computer.
 - On its own fixed cycle, the STM32 checks the commands and the sensor data. A good command passes through; when the car gets too close, it brakes on its own. It reports every time it steps in, and each time counts against the run's score, so the driver learns to need it less.
 
+## Try it
+
+Today the simulator and the window work, with a scripted driver; the learning driver comes next. You need [uv](https://docs.astral.sh/uv/).
+
+```
+uv sync
+uv run python -m hilsim drive --render
+```
+
+On Windows, `run.bat` shows the same commands as a menu: pick "Watch a run". In the window, press Enter to start, and H during a run to see every key. Without `--render` the run plays with no window and prints how it ended.
+
 ## How training works
 
 <picture>
