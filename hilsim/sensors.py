@@ -144,6 +144,11 @@ class Radar(Sensor):
         }
 
 
+def default_sensors() -> list[Sensor]:
+    """Return the car's standard sensor set (ARCHITECTURE.md, Sensors). The map loader calls it."""
+    return [Lidar(), Radar(), Gnss(), Imu(), WheelSpeeds()]
+
+
 @dataclass
 class Gnss(Sensor):
     """Satellite positioning: the car's x and y with noise.

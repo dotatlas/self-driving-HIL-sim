@@ -55,3 +55,10 @@ def test_a_bad_map_fails_with_the_field_named(tmp_path, change, message):
     with pytest.raises(MapError, match="broken.yaml") as error:
         load_map(broken(tmp_path, change), seed=1)
     assert message in str(error.value)
+
+
+def test_the_car_has_its_sensors_and_the_seed_sets_their_noise():
+    """The car carries the standard set; the same seed gives the same readings, another differs."""
+    readings = [load_map(TOWN, seed=s).sense() for s in (1, 1, 2)]
+    assert set(readings[0]) == {"lidar", "radar", "gnss", "imu", "wheels"}
+    assert readings[0] == readings[1] != readings[2]

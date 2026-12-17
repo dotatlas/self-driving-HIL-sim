@@ -24,14 +24,15 @@ def test_the_scripted_driver_reaches_the_destination_cleanly():
 
 
 def test_headless_speed(capsys):
-    """Report the world's steps per second without sensors; fail only far below the target."""
+    """Report steps per second with every sensor read each step; fail only below the target."""
     world = load_map(TOWN, seed=1)
     driver = ScriptedDriver(world.route)
     steps = 5000
     begin = time.perf_counter()
     for _ in range(steps):
         world.step(driver.controls(world.car), DT)
+        world.sense()
     rate = steps / (time.perf_counter() - begin)
     with capsys.disabled():
-        print(f"\nheadless: {rate:,.0f} steps/s (target >= 10,000)")
+        print(f"\nheadless with sensors: {rate:,.0f} steps/s (target >= 2,000)")
     assert rate > 2000

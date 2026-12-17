@@ -14,6 +14,7 @@ import yaml
 from hilsim.car import Car
 from hilsim.geometry import Point
 from hilsim.path import Path
+from hilsim.sensors import default_sensors
 from hilsim.things import Building, Obstacle, Pedestrian, Thing
 from hilsim.world import Road, World
 
@@ -27,15 +28,19 @@ class MapError(ValueError):
 
 
 def load_map(file: FilePath | str, seed: int) -> World:
-    """Return the world described by a map file. The seed places the pedestrians."""
+    """Return the world in a map file, with the car's sensors. The seed sets all randomness."""
     file = FilePath(file)
     try:
         data = yaml.safe_load(file.read_text(encoding="utf-8"))
-        return build_world(data, random.Random(seed))
+        world = build_world(data, random.Random(seed))
     except MapError as error:
         raise MapError(f"{file.name}: {error}") from None
     except yaml.YAMLError as error:
         raise MapError(f"{file.name}: not valid YAML: {error}") from None
+    world.car.sensors = default_sensors()
+    # A separate generator, so adding a sensor never moves the pedestrians.
+    world.noise = random.Random(f"sensor noise {seed}")
+    return world
 
 
 def build_world(data: Any, rng: random.Random) -> World:
