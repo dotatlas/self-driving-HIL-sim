@@ -1,0 +1,36 @@
+"""One way to drive a run, shared by the window, the headless command and the picture script.
+
+shortcut: a run ends on arrival, a hit, leaving the road or a time limit; the owner derives
+what a run is and how it is scored in A4 (D15, D18).
+"""
+
+from collections.abc import Callable
+
+from hilsim.drivers import ScriptedDriver
+from hilsim.world import World
+
+DT = 0.01  # s per tick (D10)
+TIME_LIMIT_S = 180.0
+DRIVERS: dict[str, Callable] = {"scripted": lambda world: ScriptedDriver(world.route)}
+
+
+def drive_step(world: World, driver) -> str | None:
+    """Run one tick (controls, world step, sensors). Return how the run ended, or None."""
+    result = world.step(driver.controls(world.car), DT)
+    world.sense()
+    if result.hit is not None:
+        return f"hit a {type(result.hit).__name__.lower()}"
+    if result.off_road:
+        return "left the road"
+    if result.arrived:
+        return "arrived"
+    if world.time >= TIME_LIMIT_S:
+        return "timeout"
+    return None
+
+
+def drive_headless(world: World, driver) -> str:
+    """Drive until the run ends, as fast as the CPU allows, and return how it ended."""
+    while (ending := drive_step(world, driver)) is None:
+        pass
+    return ending

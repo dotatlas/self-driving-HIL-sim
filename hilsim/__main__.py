@@ -1,9 +1,14 @@
 """The command line of the simulator."""
 
 import argparse
+import math
 import sys
+from pathlib import Path
 
 from hilsim.bus import Frame, open_bus
+from hilsim.drive import DRIVERS, drive_headless
+from hilsim.mapfile import load_map
+from hilsim.pacing import SPEEDS
 
 ECHO_FRAME = Frame(0x100, bytes([0xFE, 0x06, 0x9C, 0xFF, 0xF1, 0x3F, 0x05, 0xA5]))
 ECHO_STEP_S = 0.01
@@ -26,6 +31,18 @@ def echo(kind: str, channel: str | None) -> int:
     return 1
 
 
+def drive(map_file: Path, seed: int, driver: str, render: bool, speed: float) -> int:
+    """Drive one run: in the window when render is set, else headless with a printed result."""
+    if render:
+        from hilsim.window import Window  # pygame loads only when the window is asked for
+
+        return Window(map_file, seed, speed).run()
+    world = load_map(map_file, seed)
+    ending = drive_headless(world, DRIVERS[driver](world))
+    print(f"{ending} after {world.time:.1f} s, {world.car.odometer:.0f} m driven")
+    return 0
+
+
 def main() -> int:
     """Parse the arguments and run the command."""
     parser = argparse.ArgumentParser(prog="hilsim")
@@ -33,7 +50,18 @@ def main() -> int:
     echo_parser = commands.add_parser("echo", help="send one frame and print the reply")
     echo_parser.add_argument("--bus", choices=["sil", "hil"], default="sil")
     echo_parser.add_argument("--channel", help="the COM port of the CAN adapter (hil only)")
+    drive_parser = commands.add_parser("drive", help="drive one run, headless or in the window")
+    drive_parser.add_argument("--map", type=Path, default=Path("maps/town.yaml"))
+    drive_parser.add_argument("--seed", type=int, default=1)
+    drive_parser.add_argument("--driver", choices=list(DRIVERS), default="scripted")
+    drive_parser.add_argument("--render", action="store_true", help="open the 2D window")
+    drive_parser.add_argument(
+        "--speed", choices=[f"{s:g}" for s in SPEEDS if s != math.inf] + ["max"], default="1"
+    )
     args = parser.parse_args()
+    if args.command == "drive":
+        speed = math.inf if args.speed == "max" else float(args.speed)
+        return drive(args.map, args.seed, args.driver, args.render, speed)
     if args.bus == "hil" and args.channel is None:
         parser.error("--bus hil needs --channel")
     return echo(args.bus, args.channel)

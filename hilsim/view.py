@@ -35,6 +35,20 @@ TEXT = (233, 236, 239)
 MUTED = (154, 160, 166)
 MPH_PER_MPS = 2.23694
 BASE_FONT_PX = 18  # at 1080p; the window scales it with its height
+# How to show a sensor value by its name: (unit, multiplier). Unknown names show bare.
+SENSOR_UNITS = {
+    "distance": ("m", 1.0),
+    "closing_speed": ("m/s", 1.0),
+    "x": ("m", 1.0),
+    "y": ("m", 1.0),
+    "forward_accel": ("m/s²", 1.0),
+    "side_accel": ("m/s²", 1.0),
+    "yaw_rate": ("°/s", 180 / math.pi),
+    "front_left": ("m/s", 1.0),
+    "front_right": ("m/s", 1.0),
+    "rear_left": ("m/s", 1.0),
+    "rear_right": ("m/s", 1.0),
+}
 
 
 @dataclass
@@ -209,8 +223,11 @@ def stat_lines(world: World) -> list[tuple[str, str]]:
                 nearest = min(value)
                 bearing = 360 * value.index(nearest) / len(value)
                 rows.append(("nearest", f"{nearest:6.2f} m at {bearing:3.0f}°"))
+            elif key == "detected":
+                rows.append(("detected", "yes" if value else "no"))
             else:
-                rows.append((key.replace("_", " "), number(value, "")))
+                unit, scale = SENSOR_UNITS.get(key, ("", 1.0))
+                rows.append((key.replace("_", " "), number(value * scale, unit)))
     return rows
 
 

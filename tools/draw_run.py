@@ -10,12 +10,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run from tools/, import hilsim
 
+from hilsim.drive import drive_step  # noqa: E402
 from hilsim.drivers import ScriptedDriver  # noqa: E402
 from hilsim.geometry import Point  # noqa: E402
 from hilsim.mapfile import load_map  # noqa: E402
 from hilsim.things import Building, Obstacle, Pedestrian  # noqa: E402
 
-DT = 0.01
 SCALE = 4  # pixels per metre
 MARGIN = 20  # m around the map
 COLORS = {Building: "#9aa5b1", Obstacle: "#e8590c", Pedestrian: "#1c7ed6"}
@@ -26,19 +26,8 @@ def run(map_file: Path, seed: int) -> tuple:
     world = load_map(map_file, seed)
     driver = ScriptedDriver(world.route)
     trail = [(world.car.x, world.car.y)]
-    ending = "timeout"
-    for _ in range(round(180 / DT)):
-        result = world.step(driver.controls(world.car), DT)
+    while (ending := drive_step(world, driver)) is None:
         trail.append((world.car.x, world.car.y))
-        if result.hit is not None:
-            ending = f"hit a {type(result.hit).__name__.lower()}"
-            break
-        if result.off_road:
-            ending = "left the road"
-            break
-        if result.arrived:
-            ending = "arrived"
-            break
     return world, trail, ending
 
 

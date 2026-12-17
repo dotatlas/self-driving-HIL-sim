@@ -84,6 +84,11 @@ ACTIONS = (
         (*HOST_BUILD, ("uv", "run", "python", "-m", "hilsim", "echo", "--bus", "sil")),
     ),
     Action(
+        "Watch a run",
+        "Open the 2D window: pick the map, driver, seed and speed, then watch the car drive.",
+        (("uv", "run", "python", "-m", "hilsim", "drive", "--render"),),
+    ),
+    Action(
         "Python lint",
         "Check the Python code with ruff. This changes no files.",
         PYTHON_LINT,

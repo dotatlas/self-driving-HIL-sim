@@ -100,6 +100,7 @@ def test_the_stats_panel_lists_every_stat_and_sensor_and_worst_cases_fit(world):
         assert name in rows
     world.car.speed, world.car.accel, world.car.odometer = 99.99, -888.88, 99999.9
     assert all(len(value) <= 22 for _, value in stat_lines(world))
+    assert rows["closing speed"].endswith("m/s") and rows["detected"] in ("yes", "no")
 
 
 def test_panels_draw_without_a_screen(world):
@@ -111,3 +112,21 @@ def test_panels_draw_without_a_screen(world):
         surface, world, RunInfo(3, None, ["arrived", "hit a pedestrian"]), Pacer(), make_font(1080)
     )
     assert snapshot(world) == before
+
+
+def test_the_window_draws_settings_and_a_run_without_a_screen(tmp_path):
+    """Smoke test: the settings screen, a started run and an ended run all draw."""
+    from hilsim.window import Window
+
+    window = Window(TOWN, seed=1, speed=8.0)
+    window.draw_settings()
+    window.start_run()
+    for _ in range(30):
+        window.advance(1 / 60)
+        window.draw_run()
+    assert window.world.time > 0 and window.info.number == 1
+    window.world.car.x = 1e6  # far off the road: the run ends
+    window.advance(1 / 60)
+    window.draw_run()
+    assert window.info.ending == "left the road"
+    pygame.image.save(window.screen, tmp_path / "frame.png")
