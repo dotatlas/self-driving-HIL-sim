@@ -275,3 +275,20 @@ def test_walkers_stay_visible_when_zoomed_out(world):
     camera.update(world)
     draw_world(surface, world, camera, {}, NO_LAYERS)
     assert count(surface, COLORS["pedestrian"]) >= 4 * 50  # 4 walkers, each well over 50 px
+
+
+def test_the_settings_screen_starts_with_its_button_and_training_waits_for_a5():
+    """Clicking Start begins a run; Train is shown dimmed and does nothing until training exists."""
+    from hilsim.window import SETTINGS, Window
+
+    window = Window(TOWN, seed=1, speed=1.0)
+    window.draw_settings()
+    assert all(window.hint(row) for row in SETTINGS[:-1])  # every setting says what it does
+
+    def click(pos) -> None:
+        window.settings_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=pos))
+
+    click(window.train_rect().center)
+    assert window.in_settings
+    click(window.settings_rects()[SETTINGS.index("start")].center)
+    assert not window.in_settings and window.info.number == 1

@@ -32,7 +32,9 @@ REPO = FilePath(__file__).resolve().parent.parent
 MAPS = REPO / "maps"
 SPRITES = REPO / "assets" / "sprites"
 FPS = 60
-DIM = (80, 86, 94)  # an arrow with no more options past it
+DIM = (80, 86, 94)  # an arrow with no more options past it, or a button not ready yet
+ROW, ROW_SELECTED = (40, 44, 50), (48, 54, 62)
+ACCENT = (76, 110, 245)  # the Start button and the selected row's bar
 SETTINGS = ("map", "driver", "seed", "speed", "start")
 
 
@@ -93,7 +95,7 @@ class Window:
     # --- settings ---
 
     def settings_rows(self) -> list[tuple[str, str]]:
-        """Return the settings rows: (name, value)."""
+        """Return the settings rows: (label, value); the last row is the Start button."""
         speed = "max" if self.pacer.speed == float("inf") else f"{self.pacer.speed:g}x"
         names = list(DRIVERS)
         return [
@@ -106,9 +108,18 @@ class Window:
                 f"{self.driver_name}  ({names.index(self.driver_name) + 1} of {len(names)})",
             ),
             ("seed", str(self.seed)),
-            ("speed", speed),
-            ("start", "press Enter"),
+            ("playback speed", speed),
+            ("Start run  (Enter)", ""),
         ]
+
+    def hint(self, row: str) -> str:
+        """Return the short muted line under a setting that says what it does."""
+        return {
+            "map": "the roads, buildings, cones and walkers",
+            "driver": "trained drivers will appear here after training (A5)",
+            "seed": "changes the sensor noise; the same seed gives the same run",
+            "speed": "how fast the run plays; + and - change it during the run",
+        }.get(row, "")
 
     def can_change(self, row: str, step: int) -> bool:
         """Return True if the setting has another option that way. Lists stop at their ends."""
@@ -138,12 +149,12 @@ class Window:
             self.pacer.faster() if step > 0 else self.pacer.slower()
 
     def settings_event(self, event) -> None:
-        """Handle keys and clicks on the settings screen."""
+        """Handle keys and clicks on the settings screen. The Train button does nothing yet."""
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_UP:
-                self.selected = (self.selected - 1) % len(SETTINGS)
+                self.selected = max(0, self.selected - 1)
             elif event.key == pygame.K_DOWN:
-                self.selected = (self.selected + 1) % len(SETTINGS)
+                self.selected = min(len(SETTINGS) - 1, self.selected + 1)
             elif event.key in (pygame.K_LEFT, pygame.K_RIGHT):
                 self.change(SETTINGS[self.selected], 1 if event.key == pygame.K_RIGHT else -1)
             elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
@@ -162,12 +173,19 @@ class Window:
                         self.change(SETTINGS[i], 1)
 
     def settings_rects(self) -> list[pygame.Rect]:
-        """Return the clickable rectangle of each settings row."""
-        line = self.font.get_linesize() * 2
-        width = round(self.screen.get_width() * 0.4)
+        """Return the clickable box of each setting and of the Start button, top to bottom."""
+        line = self.font.get_linesize()
+        width = round(self.screen.get_height() * 0.6)
         left = (self.screen.get_width() - width) // 2
-        top = self.screen.get_height() // 2 - line * len(SETTINGS) // 2
-        return [pygame.Rect(left, top + i * line, width, line - 4) for i in range(len(SETTINGS))]
+        top = self.screen.get_height() // 4
+        rects = [pygame.Rect(left, top + i * 4 * line, width, 2 * line) for i in range(4)]
+        rects.append(pygame.Rect(left, top + 16 * line + line // 2, width, 2 * line))
+        return rects
+
+    def train_rect(self) -> pygame.Rect:
+        """Return the box of the Train button, under Start."""
+        start = self.settings_rects()[-1]
+        return start.move(0, start.height + self.font.get_linesize())
 
     def arrow_rects(self, row: pygame.Rect) -> tuple[pygame.Rect, pygame.Rect]:
         """Return the '<' and '>' boxes of a settings row; drawing and clicks share them."""
@@ -177,29 +195,43 @@ class Window:
         return left, right
 
     def draw_settings(self) -> None:
-        """Draw the settings screen: one row per setting, the selected one highlighted."""
-        self.screen.fill(PANEL[:3])
-        title = self.font.render("Set up a run  (arrows or click; Enter starts)", True, MUTED)
+        """Draw the settings: a title, four rows with hints, the Start and Train buttons, keys."""
+        screen, font, line = self.screen, self.font, self.font.get_linesize()
+        pad = line // 2
+        screen.fill(PANEL[:3])
         rects = self.settings_rects()
-        self.screen.blit(title, (rects[0].left, rects[0].top - 2 * self.font.get_linesize()))
-        for i, (rect, (name, value)) in enumerate(zip(rects, self.settings_rows(), strict=True)):
-            pygame.draw.rect(
-                self.screen, (60, 66, 74) if i == self.selected else (40, 44, 50), rect
-            )
-            pad = self.font.get_linesize() // 2
-            label = self.font.render(name, True, MUTED)
-            self.screen.blit(label, (rect.left + pad, rect.centery - label.get_height() // 2))
-            text = self.font.render(value, True, TEXT)
-            if name == "start":
-                self.screen.blit(text, text.get_rect(midright=(rect.right - pad, rect.centery)))
-                continue
+        title = self.big_font.render("New run", True, TEXT)
+        screen.blit(title, (rects[0].left, rects[0].top - title.get_height() - line))
+        rows = zip(SETTINGS[:-1], rects, self.settings_rows(), strict=False)
+        for i, (row, rect, (name, value)) in enumerate(rows):
+            selected = i == self.selected
+            pygame.draw.rect(screen, ROW_SELECTED if selected else ROW, rect)
+            if selected:
+                pygame.draw.rect(
+                    screen, ACCENT, (rect.left, rect.top, max(2, pad // 2), rect.height)
+                )
+            label = font.render(name, True, TEXT)
+            screen.blit(label, label.get_rect(midleft=(rect.left + pad + pad // 2, rect.centery)))
             left, right = self.arrow_rects(rect)
             for box, arrow, step in ((left, "<", -1), (right, ">", 1)):
-                shade = TEXT if self.can_change(name, step) else DIM
-                mark = self.font.render(arrow, True, shade)
-                self.screen.blit(mark, mark.get_rect(center=box.center))
-            middle = ((left.right + right.left) // 2, rect.centery)
-            self.screen.blit(text, text.get_rect(center=middle))
+                mark = font.render(arrow, True, TEXT if self.can_change(row, step) else DIM)
+                screen.blit(mark, mark.get_rect(center=box.center))
+            text = font.render(value, True, TEXT)
+            screen.blit(text, text.get_rect(center=((left.right + right.left) // 2, rect.centery)))
+            hint = font.render(self.hint(row), True, MUTED)
+            screen.blit(hint, (rect.left + pad + pad // 2, rect.bottom + line // 4))
+        start = rects[-1]
+        pygame.draw.rect(screen, ACCENT, start)
+        if self.selected == len(SETTINGS) - 1:
+            pygame.draw.rect(screen, TEXT, start, 2)
+        text = font.render(self.settings_rows()[-1][0], True, TEXT)
+        screen.blit(text, text.get_rect(center=start.center))
+        train = self.train_rect()
+        pygame.draw.rect(screen, ROW, train)
+        text = font.render("Train a new driver  (comes with A5)", True, DIM)
+        screen.blit(text, text.get_rect(center=train.center))
+        keys = font.render("↑↓ choose · ←→ change · Enter start · Q quit", True, MUTED)
+        screen.blit(keys, keys.get_rect(midtop=(train.centerx, train.bottom + line)))
 
     # --- the run ---
 
