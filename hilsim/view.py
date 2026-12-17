@@ -6,14 +6,13 @@ walkers and cones. Each sensor is a layer the owner turns on or off with a numbe
 
 import math
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path as FilePath
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
 from hilsim.geometry import Point  # noqa: E402
-from hilsim.pacing import Pacer  # noqa: E402
 from hilsim.path import Path  # noqa: E402
 from hilsim.sensors import Gnss, Lidar, Radar  # noqa: E402
 from hilsim.things import Thing  # noqa: E402
@@ -50,22 +49,6 @@ ZOOM_LIMITS = (2.0, 40.0)  # px per m
 PANEL = (25, 28, 33, 215)  # dark, slightly see-through
 TEXT = (233, 236, 239)
 MUTED = (134, 142, 150)
-MPH_PER_MPS = 2.23694
-BASE_FONT_PX = 18  # at 1080p; the window scales it with its height
-# How to show a sensor value by its name: (unit, multiplier). Unknown names show bare.
-SENSOR_UNITS = {
-    "distance": ("m", 1.0),
-    "closing_speed": ("m/s", 1.0),
-    "x": ("m", 1.0),
-    "y": ("m", 1.0),
-    "forward_accel": ("m/s²", 1.0),
-    "side_accel": ("m/s²", 1.0),
-    "yaw_rate": ("°/s", 180 / math.pi),
-    "front_left": ("m/s", 1.0),
-    "front_right": ("m/s", 1.0),
-    "rear_left": ("m/s", 1.0),
-    "rear_right": ("m/s", 1.0),
-}
 
 
 @dataclass
@@ -289,126 +272,3 @@ def label(surface, font, text: str, at: tuple[int, int]) -> None:
     """Write a short label on a dark backing, its top left corner at a pixel."""
     rendered = font.render(f" {text} ", True, TEXT, PANEL[:3])
     surface.blit(rendered, at)
-
-
-def layer_lines(layers: dict[str, bool]) -> list[tuple[str, str, str]]:
-    """Return (key, name, state) for each layer, numbered from 1 in order. The legend shows them."""
-    return [(str(i), name, "ON" if on else "off") for i, (name, on) in enumerate(layers.items(), 1)]
-
-
-def draw_legend(surface, font, layers: dict[str, bool], bottom_right: tuple[int, int]) -> None:
-    """Draw the layers legend; an off row is muted, with a hollow swatch and "off" in lowercase."""
-    line = font.get_linesize()
-    rows = layer_lines(layers)
-    width, height = 11 * line, line * (len(rows) + 2)
-    left, top = bottom_right[0] - width, bottom_right[1] - height
-    panel = pygame.Surface((width, height), pygame.SRCALPHA)
-    panel.fill(PANEL)
-    surface.blit(panel, (left, top))
-    pad = line // 2
-    surface.blit(font.render("LAYERS (press 1-4)", True, MUTED), (left + pad, top + pad))
-    for i, (key, name, state) in enumerate(rows):
-        y = top + pad + (i + 1) * line
-        color = TEXT if state == "ON" else MUTED
-        surface.blit(font.render(key, True, MUTED), (left + pad, y))
-        swatch = pygame.Rect(left + pad + line, y + line // 4, line // 2, line // 2)
-        pygame.draw.rect(
-            surface,
-            LAYER_COLORS.get(name, MUTED) if state == "ON" else MUTED,
-            swatch,
-            0 if state == "ON" else 1,
-        )
-        surface.blit(font.render(name, True, color), (left + pad + 2 * line, y))
-        shown = font.render(state, True, color)
-        surface.blit(shown, (left + width - pad - shown.get_width(), y))
-
-
-@dataclass
-class RunInfo:
-    """What the run panel shows besides the world: the run number and how runs ended."""
-
-    number: int = 1
-    ending: str | None = None  # set when this run ends
-    history: list[str] = field(default_factory=list)  # endings of earlier runs, newest last
-
-
-def number(value: float, unit: str, decimals: int = 2) -> str:
-    """Return a value in a fixed width, so the panel doesn't jump as numbers change."""
-    return f"{value:9.{decimals}f} {unit}"
-
-
-def stat_lines(world: World) -> list[tuple[str, str]]:
-    """Return (label, value) rows for every car stat and every sensor reading."""
-    car = world.car
-    rows = [
-        ("CAR", ""),
-        ("speed", number(car.speed, "m/s")),
-        ("", number(car.speed * MPH_PER_MPS, "mph", 1)),
-        ("acceleration", number(car.accel, "m/s²")),
-        ("steering", number(math.degrees(car.steer), "°", 1)),
-        ("heading", number(math.degrees(car.heading) % 360, "°", 1)),
-        ("yaw rate", number(math.degrees(car.yaw_rate), "°/s", 1)),
-        ("gas", number(car.gas * 100, "%", 0)),
-        ("brake", number(car.brake * 100, "%", 0)),
-        ("x, y", f"{car.x:8.1f}, {car.y:.1f} m"),
-        ("odometer", number(car.odometer, "m", 1)),
-    ]
-    for sensor in car.sensors:
-        rows.append((sensor.name.upper(), ""))
-        for key, value in sensor.reading.items():
-            if isinstance(value, tuple):  # a scan: show its nearest return
-                nearest = min(value)
-                bearing = 360 * value.index(nearest) / len(value)
-                rows.append(("nearest", f"{nearest:6.2f} m at {bearing:3.0f}°"))
-            elif key == "detected":
-                rows.append(("detected", "yes" if value else "no"))
-            else:
-                unit, scale = SENSOR_UNITS.get(key, ("", 1.0))
-                rows.append((key.replace("_", " "), number(value * scale, unit)))
-    return rows
-
-
-def run_lines(world: World, info: RunInfo, pacer: Pacer) -> list[tuple[str, str]]:
-    """Return (label, value) rows for the run panel."""
-    progress = world.route.project((world.car.x, world.car.y))[0]
-    share = 100 * progress / world.route.length if world.route.length else 0.0
-    speed = "max" if math.isinf(pacer.speed) else f"{pacer.speed:g}x"
-    state = "PAUSED" if pacer.paused else f"{speed} asked, {pacer.actual_speed:.1f}x actual"
-    rows = [
-        ("run", f"{info.number}"),
-        ("time", number(world.time, "s", 1)),
-        ("progress", f"{progress:6.0f} m ({share:3.0f} %)"),
-        ("playback", state),
-        ("this run", info.ending or "driving"),
-    ]
-    for i, ending in enumerate(reversed(info.history[-5:])):
-        rows.append(("earlier" if i == 0 else "", ending))
-    return rows
-
-
-def draw_rows(surface, font, rows: list[tuple[str, str]], left: int, top: int, width: int):
-    """Draw label/value rows on a dark panel. Headings (rows with no value) are muted."""
-    line = font.get_linesize()
-    panel = pygame.Surface((width, line * len(rows) + line), pygame.SRCALPHA)
-    panel.fill(PANEL)
-    surface.blit(panel, (left, top))
-    for i, (label, value) in enumerate(rows):
-        y = top + line // 2 + i * line
-        surface.blit(font.render(label, True, MUTED if not value else TEXT), (left + line // 2, y))
-        text = font.render(value, True, TEXT)
-        surface.blit(text, (left + width - line // 2 - text.get_width(), y))
-
-
-def draw_panels(surface, world: World, info: RunInfo, pacer: Pacer, font) -> None:
-    """Draw the run panel (top left) and the stats panel (right). They read the world only."""
-    scale = surface.get_height() / 1080
-    draw_rows(surface, font, run_lines(world, info, pacer), 0, 0, round(420 * scale))
-    width = round(400 * scale)
-    draw_rows(surface, font, stat_lines(world), surface.get_width() - width, 0, width)
-
-
-def make_font(height_px: int) -> pygame.font.Font:
-    """Return the panel font, scaled with the window height so 4K stays readable."""
-    return pygame.font.SysFont(
-        "consolas,dejavusansmono,monospace", round(BASE_FONT_PX * height_px / 1080)
-    )

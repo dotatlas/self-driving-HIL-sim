@@ -11,8 +11,16 @@ import pygame  # noqa: E402
 import pytest  # noqa: E402
 
 from hilsim.car import Controls  # noqa: E402
+from hilsim.hud import (  # noqa: E402
+    RunInfo,
+    direction_word,
+    drive_lines,
+    ending_title,
+    layer_lines,
+    run_line,
+    stat_lines,
+)
 from hilsim.mapfile import load_map  # noqa: E402
-from hilsim.pacing import Pacer  # noqa: E402
 from hilsim.view import (  # noqa: E402
     COLORS,
     GRASS,
@@ -21,13 +29,8 @@ from hilsim.view import (  # noqa: E402
     ROAD,
     SIDEWALK,
     Camera,
-    RunInfo,
-    draw_panels,
     draw_world,
-    layer_lines,
     load_sprites,
-    make_font,
-    stat_lines,
 )
 
 TOWN = Path(__file__).resolve().parent.parent / "maps" / "town.yaml"
@@ -101,25 +104,96 @@ def test_world_to_screen():
     assert camera.to_screen((10, 6)) == (400, 292)
 
 
-def test_the_stats_panel_lists_every_stat_and_sensor_and_worst_cases_fit(world):
-    """Every sensor has a heading row, and extreme values still fit their fixed width."""
-    rows = dict(stat_lines(world))
-    for name in ("CAR", "LIDAR", "RADAR", "GNSS", "IMU", "WHEELS", "speed", "closing speed"):
-        assert name in rows
+def test_the_details_list_true_values_then_sensors_and_worst_cases_fit(world):
+    """Every sensor has a heading under SENSORS, and extreme values still fit the panel."""
+    labels = [label for label, _ in stat_lines(world)]
+    assert labels.index("CAR (true values)") < labels.index("SENSORS (what the driver sees)")
+    for name in ("LIDAR", "RADAR", "GNSS", "IMU", "WHEELS", "speed", "position"):
+        assert name in labels
     world.car.speed, world.car.accel, world.car.odometer = 99.99, -888.88, 99999.9
     assert all(len(value) <= 22 for _, value in stat_lines(world))
-    assert rows["closing speed"].endswith("m/s") and rows["detected"] in ("yes", "no")
 
 
-def test_panels_draw_without_a_screen(world):
-    """Both panels draw at 1080p without error and leave the world as it was."""
-    pygame.font.init()
-    before = snapshot(world)
-    surface = pygame.Surface((1920, 1080))
-    draw_panels(
-        surface, world, RunInfo(3, None, ["arrived", "hit a pedestrian"]), Pacer(), make_font(1080)
-    )
-    assert snapshot(world) == before
+def test_the_radar_shows_nothing_ahead_instead_of_a_stale_distance(world):
+    """With no target the radar has one row saying so, not a leftover 120 m."""
+    radar = next(s for s in world.car.sensors if s.name == "radar")
+    radar.reading = {"detected": 0.0, "distance": 120.0, "closing_speed": 0.0}
+    rows = dict(stat_lines(world))
+    assert rows["detected"] == "nothing ahead" and "closing speed" not in rows
+
+
+def test_directions_are_words():
+    """A lidar bearing (0 ahead, counter-clockwise) reads as a direction word."""
+    words = [direction_word(b) for b in (0, 45, 90, 180, 270, 315, 359)]
+    assert words == ["ahead", "front-left", "left", "behind", "right", "front-right", "ahead"]
+
+
+def test_the_run_line_and_ending_titles_read_plainly(world):
+    """The run line has the number, time and progress; endings become plain titles."""
+    world.time = 14.04
+    assert run_line(world, RunInfo(3)).startswith("Run 3 · 14.0 s · ")
+    assert ending_title("arrived") == "Arrived at the goal"
+    assert ending_title("hit a pedestrian") == "Hit a pedestrian"
+    assert ending_title("timeout") == "Out of time"
+
+
+def test_the_drive_card_reads_plainly(world):
+    """Speed with mph, gas and brake in %, steering in degrees and a side."""
+    world.car.speed, world.car.gas, world.car.brake = 8.0, 0.43, 0.0
+    world.car.steer = math.radians(-3)
+    assert drive_lines(world.car) == ("8.0 m/s", "18 mph", 43, 0, "steer 3° right")
+
+
+def test_the_legend_says_on_or_off_in_words():
+    """Each layer row names its key and its state in text, not only in colour."""
+    rows = layer_lines({"route": True, "lidar": False})
+    assert rows == [("1", "route", "ON"), ("2", "lidar", "off")]
+
+
+def press(window, key: int) -> None:
+    """Send one key press to a running window."""
+    window.run_event(pygame.event.Event(pygame.KEYDOWN, key=key))
+
+
+def test_tab_h_esc_and_enter_do_what_the_keys_card_says():
+    """Tab opens details and narrows the camera; H shows the keys; Esc records a stopped run."""
+    from hilsim.window import Window
+
+    window = Window(TOWN, seed=1, speed=1.0)
+    window.start_run()
+    window.draw_run()
+    full = window.camera.width
+    press(window, pygame.K_TAB)
+    window.draw_run()
+    assert window.details and window.camera.width < full
+    press(window, pygame.K_h)
+    window.draw_run()
+    assert window.show_keys
+    press(window, pygame.K_SPACE)  # any key closes the keys card, and does nothing else
+    assert not window.show_keys and not window.pacer.paused
+    press(window, pygame.K_ESCAPE)
+    assert window.in_settings and window.info.ending == "stopped"
+    window.start_run()
+    assert window.info.history == ["stopped"] and window.info.number == 2
+    window.info.ending = "arrived"
+    press(window, pygame.K_RETURN)
+    assert window.info.number == 3 and window.info.ending is None
+
+
+@pytest.mark.parametrize("height", [1080, 2160])
+def test_every_card_draws_at_1080p_and_4k(height):
+    """Run line, drive card, legend, details, pause, keys and end cards all draw at both sizes."""
+    from hilsim.window import Window
+
+    window = Window(TOWN, seed=1, speed=1.0)
+    window.screen = pygame.Surface((height * 16 // 9, height))
+    window.set_fonts()
+    window.start_run()
+    window.details = window.show_keys = window.pacer.paused = True
+    window.info.history = ["arrived", "hit a pedestrian", "left the road", "timeout", "stopped"]
+    window.draw_run()
+    window.info.ending = "hit a pedestrian"
+    window.draw_run()
 
 
 def test_the_window_draws_settings_and_a_run_without_a_screen(tmp_path):
@@ -201,9 +275,3 @@ def test_walkers_stay_visible_when_zoomed_out(world):
     camera.update(world)
     draw_world(surface, world, camera, {}, NO_LAYERS)
     assert count(surface, COLORS["pedestrian"]) >= 4 * 50  # 4 walkers, each well over 50 px
-
-
-def test_the_legend_says_on_or_off_in_words():
-    """Each layer row names its key and its state in text, not only in colour."""
-    rows = layer_lines({"route": True, "lidar": False})
-    assert rows == [("1", "route", "ON"), ("2", "lidar", "off")]

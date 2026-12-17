@@ -10,21 +10,23 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
 from hilsim.drive import DRIVERS, drive_step  # noqa: E402
-from hilsim.mapfile import load_map  # noqa: E402
-from hilsim.pacing import SPEEDS, Pacer  # noqa: E402
-from hilsim.view import (  # noqa: E402
-    LAYERS,
-    MUTED,
-    PANEL,
-    TEXT,
-    Camera,
+from hilsim.hud import (  # noqa: E402
+    BIG_FONT_PX,
+    DETAILS_WIDTH,
     RunInfo,
+    draw_details,
+    draw_drive_card,
+    draw_end_card,
+    draw_keys_card,
     draw_legend,
-    draw_panels,
-    draw_world,
-    load_sprites,
+    draw_paused,
+    draw_playback,
+    draw_run_line,
     make_font,
 )
+from hilsim.mapfile import load_map  # noqa: E402
+from hilsim.pacing import SPEEDS, Pacer  # noqa: E402
+from hilsim.view import LAYERS, MUTED, PANEL, TEXT, Camera, draw_world, load_sprites  # noqa: E402
 
 REPO = FilePath(__file__).resolve().parent.parent
 MAPS = REPO / "maps"
@@ -32,10 +34,6 @@ SPRITES = REPO / "assets" / "sprites"
 FPS = 60
 DIM = (80, 86, 94)  # an arrow with no more options past it
 SETTINGS = ("map", "driver", "seed", "speed", "start")
-KEYS_HELP = (
-    "Space pause · +/- speed · F view · wheel zoom · 1-4 layers · R restart · N next seed"
-    " · Esc settings · Q quit"
-)
 
 
 class Window:
@@ -47,7 +45,7 @@ class Window:
         pygame.display.set_caption("auto-safety-hil-ecu")
         self.screen = pygame.display.set_mode((1600, 900), pygame.RESIZABLE)
         self.clock = pygame.time.Clock()
-        self.font = make_font(self.screen.get_height())
+        self.set_fonts()
         self.maps = sorted(MAPS.glob("*.yaml"))
         self.map_index = (
             self.maps.index(map_file.resolve()) if map_file.resolve() in self.maps else 0
@@ -60,7 +58,14 @@ class Window:
         self.selected = len(SETTINGS) - 1  # start on "start"
         self.in_settings = True
         self.layers = dict(LAYERS)
+        self.details = False  # Tab: the panel with every value
+        self.show_keys = False  # H: the keys card
         self.world = None
+
+    def set_fonts(self) -> None:
+        """Make the body and the big font for the window's current height."""
+        self.font = make_font(self.screen.get_height())
+        self.big_font = make_font(self.screen.get_height(), BIG_FONT_PX)
 
     def run(self) -> int:
         """Loop until the owner quits. Return the exit code."""
@@ -73,7 +78,7 @@ class Window:
                     pygame.quit()
                     return 0
                 if event.type == pygame.VIDEORESIZE:
-                    self.font = make_font(self.screen.get_height())
+                    self.set_fonts()
                 if self.in_settings:
                     self.settings_event(event)
                 else:
@@ -211,13 +216,15 @@ class Window:
         self.in_settings = False
 
     def run_event(self, event) -> None:
-        """Handle the keys and the mouse wheel during a run."""
+        """Handle the keys and the mouse wheel during a run (the keys card lists them)."""
         if event.type == pygame.MOUSEWHEEL:
             self.camera.zoom_by(1.15**event.y)
         if event.type != pygame.KEYDOWN:
             return
         key = event.key
-        if key == pygame.K_SPACE:
+        if self.show_keys:  # any key closes the keys card
+            self.show_keys = False
+        elif key == pygame.K_SPACE:
             self.pacer.toggle_pause()
         elif key in (pygame.K_PLUS, pygame.K_EQUALS, pygame.K_KP_PLUS):
             self.pacer.faster()
@@ -228,12 +235,19 @@ class Window:
         elif pygame.K_1 <= key < pygame.K_1 + len(self.layers):
             name = list(self.layers)[key - pygame.K_1]
             self.layers[name] = not self.layers[name]
-        elif key == pygame.K_r:
+        elif key == pygame.K_TAB:
+            self.details = not self.details
+        elif key == pygame.K_h:
+            self.show_keys = True
+        elif key == pygame.K_r or (
+            key in (pygame.K_RETURN, pygame.K_KP_ENTER) and self.info.ending
+        ):
             self.start_run()
         elif key == pygame.K_n:
             self.seed += 1
             self.start_run()
         elif key == pygame.K_ESCAPE:
+            self.info.ending = self.info.ending or "stopped"
             self.in_settings = True
 
     def advance(self, real_seconds: float) -> None:
@@ -246,24 +260,32 @@ class Window:
                 return
 
     def draw_run(self) -> None:
-        """Draw the world, the panels, the ending banner, the keys and the fps counter."""
-        self.camera.width, self.camera.height = self.screen.get_size()
+        """Draw the map, then the cards over it: run line, drive card, legend, and any extras."""
+        width, height = self.screen.get_size()
+        px = height / 1080
+        margin = round(16 * px)
+        details = round(DETAILS_WIDTH * px) if self.details else 0
+        self.camera.width, self.camera.height = width - details, height  # the car stays in view
         self.camera.update(self.world)
         draw_world(self.screen, self.world, self.camera, self.sprites, self.layers, self.font)
-        draw_panels(self.screen, self.world, self.info, self.pacer, self.font)
-        line = self.font.get_linesize()
-        width, height = self.screen.get_size()
-        help_text = self.font.render(KEYS_HELP, True, TEXT, PANEL[:3])
-        self.screen.blit(help_text, (line // 2, height - line - line // 2))
-        draw_legend(self.screen, self.font, self.layers, (width - line // 2, height - 2 * line))
-        fps = self.font.render(f"{self.clock.get_fps():3.0f} fps", True, TEXT, PANEL[:3])
-        self.screen.blit(fps, (width - fps.get_width() - line // 2, height - line - line // 2))
+        draw_run_line(self.screen, self.font, self.world, self.info, margin)
+        draw_drive_card(
+            self.screen, self.font, self.big_font, self.world.car, (margin, height - margin), px
+        )
+        right = width - details - margin
+        top = draw_playback(
+            self.screen, self.font, self.pacer, self.world, (right, height - margin)
+        )
+        draw_legend(self.screen, self.font, self.layers, (right, top - margin // 2))
+        if self.details:
+            draw_details(self.screen, self.font, self.world, self.clock.get_fps(), details)
+        middle = ((width - details) // 2, height // 2)
         if self.info.ending:
-            banner = self.font.render(
-                f"  RUN ENDED: {self.info.ending.upper()}  ·  R restart · N next seed"
-                "  ·  Esc settings  ",
-                True,
-                TEXT,
-                PANEL[:3],
+            above_car = (middle[0], height // 4)  # clear of the car and the goal
+            draw_end_card(
+                self.screen, self.font, self.big_font, self.world, self.info.ending, above_car
             )
-            self.screen.blit(banner, banner.get_rect(center=(width // 2, height // 3)))
+        elif self.pacer.paused:
+            draw_paused(self.screen, self.font, self.big_font, (middle[0], margin))
+        if self.show_keys:
+            draw_keys_card(self.screen, self.font, self.big_font, middle)
