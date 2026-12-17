@@ -11,13 +11,14 @@ DT = 0.01
 
 
 def test_the_scripted_driver_reaches_the_destination_cleanly():
-    """On the town map the scripted driver arrives without a hit and without leaving the road."""
+    """On the town map the scripted driver arrives cleanly, keeping to its own lane."""
     world = load_map(TOWN, seed=1)
     driver = ScriptedDriver(world.route)
     for _ in range(round(120 / DT)):
         result = world.step(driver.controls(world.car), DT)
         assert result.hit is None, f"hit {result.hit} at t={world.time:.2f} s"
         assert not result.off_road, f"left the road at t={world.time:.2f} s"
+        assert abs(result.lane_offset) < 0.5 and not result.wrong_side, f"t={world.time:.2f} s"
         if result.arrived:
             break
     assert result.arrived

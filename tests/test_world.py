@@ -78,3 +78,21 @@ def test_same_controls_give_the_same_trajectory():
     a, b = (w.car for w in worlds)
     assert (a.x, a.y, a.heading, a.speed) == (b.x, b.y, b.heading, b.speed)
     assert worlds[0].things[0].x == worlds[1].things[0].x
+
+
+def test_the_lane_facts_say_how_far_from_the_lane_and_which_side():
+    """Lane offset is from the route (the lane centre); left of the centre line is wrong."""
+    world = make_world(car_y=-1.75, route=[(0.0, -1.75), (100.0, -1.75)])
+    result = world.check()
+    assert result.lane_offset == pytest.approx(0) and not result.wrong_side
+    world.car.y = 1.0
+    result = world.check()
+    assert result.lane_offset == pytest.approx(2.75) and result.wrong_side
+
+
+def test_a_road_has_one_lane_each_way_by_default():
+    """The 7 m road has 3.5 m lanes; our lane runs with the road, the other one against it."""
+    road = Road(Path([(0.0, 0.0), (100.0, 0.0)]), width=7.0)
+    assert road.lane_width == 3.5
+    assert road.lane(forward=True).points == [(0.0, -1.75), (100.0, -1.75)]
+    assert road.lane(forward=False).points == [(100.0, 1.75), (0.0, 1.75)]

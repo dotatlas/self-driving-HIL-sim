@@ -110,3 +110,18 @@ def test_until_cuts_a_path_at_a_distance_along_it():
     """until(d) keeps the path's start and ends exactly d along it."""
     path = Path([(0, 0), (10, 0), (10, 10)]).until(15)
     assert path.points == [(0, 0), (10, 0), (10.0, 5.0)] and path.length == 15
+
+
+def test_offset_moves_a_path_sideways_left_positive():
+    """A straight moves by the offset; a bend's offset stays on a circle R minus the offset."""
+    assert Path([(0, 0), (10, 0)]).offset(-1.75).points == [(0, -1.75), (10, -1.75)]
+    bend = Path.from_pieces(0, 0, 0, [(math.pi * 30 / 2, 1 / 30, 1 / 30)])
+    outside = bend.offset(-1.75)  # right of a left turn: the outside of the bend
+    assert all(abs(math.dist(p, (0, 30)) - 31.75) < 0.01 for p in outside.points)
+
+
+def test_locate_gives_the_sideways_distance_positive_to_the_left():
+    """A point left of an eastward path is +, right of it is -."""
+    path = Path([(0, 0), (10, 0)])
+    assert path.locate((5, 2)) == pytest.approx((5, 2))
+    assert path.locate((5, -2)) == pytest.approx((5, -2))

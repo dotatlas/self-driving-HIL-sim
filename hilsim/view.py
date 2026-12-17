@@ -131,20 +131,10 @@ def draw_world(
         draw_labels(surface, camera, world, px, font)
 
 
-def offset_line(points: list[Point], offset: float) -> list[Point]:
-    """Return the points moved sideways by offset metres (left is positive): a road's edge."""
-    moved = []
-    for i, (x, y) in enumerate(points):
-        (ax, ay), (bx, by) = points[max(i - 1, 0)], points[min(i + 1, len(points) - 1)]
-        heading = math.atan2(by - ay, bx - ax)  # the direction through this point
-        moved.append((x - math.sin(heading) * offset, y + math.cos(heading) * offset))
-    return moved
-
-
 def draw_band(surface, camera: Camera, path: Path, width_m: float, color) -> None:
     """Draw a road or its sidewalks as one filled shape between its left and right edges."""
-    left = offset_line(path.points, width_m / 2)
-    right = offset_line(path.points, -width_m / 2)
+    left = path.offset(width_m / 2).points
+    right = path.offset(-width_m / 2).points
     pygame.draw.polygon(surface, color, [camera.to_screen(p) for p in left + right[::-1]])
 
 

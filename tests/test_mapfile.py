@@ -17,7 +17,7 @@ def test_the_town_map_loads():
     assert world.name == "town" and len(world.roads) == 1
     kinds = {type(t) for t in world.things}
     assert kinds == {Building, Obstacle, Pedestrian}
-    assert (world.car.x, world.car.y) == (5, 0)
+    assert (world.car.x, world.car.y) == (5, -1.75)
     assert not world.check().off_road and world.check().hit is None
 
 
@@ -49,6 +49,7 @@ def broken(tmp_path, change) -> Path:
         (lambda d: d["roads"][0]["pieces"][1].update(curl=[0, 2]), "pieces[1].curl: too sharp"),
         (lambda d: d["roads"][0]["pieces"][1].update(curl="left"), "pieces[1].curl: must be"),
         (lambda d: d.update(route=[3]), "route[0]: no road 3"),
+        (lambda d: d["roads"][0].update(lanes=0), "roads[0].lanes: must be a whole number >= 1"),
         (lambda d: d["start"].update(y=40), "start: not on a road"),
         (lambda d: d["buildings"][0].update(widht=3), "buildings[0]: unknown key 'widht'"),
     ],
@@ -65,3 +66,10 @@ def test_the_car_has_its_sensors_and_the_seed_sets_their_noise():
     readings = [load_map(TOWN, seed=s).sense() for s in (1, 1, 2)]
     assert set(readings[0]) == {"lidar", "radar", "gnss", "imu", "wheels"}
     assert readings[0] == readings[1] != readings[2]
+
+
+def test_the_town_route_keeps_to_the_right_hand_lane():
+    """Every point of the route is 1.75 m right of the road's centre line."""
+    world = load_map(TOWN, seed=1)
+    centre = world.roads[0].path
+    assert all(abs(centre.locate(p)[1] + 1.75) < 0.02 for p in world.route.points)

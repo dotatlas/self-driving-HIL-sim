@@ -14,10 +14,29 @@ ARRIVAL_RADIUS = 4.0  # m from the destination
 
 @dataclass
 class Road:
-    """A road: a centre line and a width that spreads equally to both sides."""
+    """A road: a centre line and a width that spreads equally to both sides.
+
+    It has `lanes` lanes each way; traffic keeps right, so our lane is right of the centre line.
+    """
 
     path: Path
     width: float
+    lanes: int = 1  # each way
+
+    @property
+    def lane_width(self) -> float:
+        """Return one lane's width in metres."""
+        return self.width / (2 * self.lanes)
+
+    def lane(self, forward: bool, k: int = 0) -> Path:
+        """Return the centre of lane k (0 is next to the centre line), the way traffic drives it.
+
+        Forward lanes run with the road, right of its centre line; the others run against it.
+        """
+        side = (k + 0.5) * self.lane_width
+        if forward:
+            return self.path.offset(-side)
+        return Path(self.path.offset(side).points[::-1])
 
     def contains(self, p: Point) -> bool:
         """Return True when p is within half the road's width of its centre line."""
@@ -32,6 +51,8 @@ class StepResult:
     off_road: bool  # a corner of the car is outside every road
     arrived: bool  # the car is within ARRIVAL_RADIUS of the destination
     progress: float  # m along the route to the car's nearest point on it
+    lane_offset: float  # m from the route (the centre of the car's lane), + to the left
+    wrong_side: bool  # the car's centre is left of its road's centre line: the oncoming side
 
 
 @dataclass
@@ -69,4 +90,7 @@ class World:
         off_road = not all(any(road.contains(c) for road in self.roads) for c in corners)
         position = (self.car.x, self.car.y)
         arrived = math.dist(position, self.destination) <= ARRIVAL_RADIUS
-        return StepResult(hit, off_road, arrived, self.route.project(position)[0])
+        progress, lane_offset = self.route.locate(position)
+        sides = [road.path.locate(position)[1] for road in self.roads]
+        wrong_side = min(sides, key=abs) > 0  # left of the nearest road's centre line
+        return StepResult(hit, off_road, arrived, progress, lane_offset, wrong_side)

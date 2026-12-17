@@ -60,6 +60,23 @@ class Path:
         kept = [p for p, start in zip(self.points, self.starts, strict=True) if start < along]
         return Path([*kept, self.at(along)[:2]])
 
+    def offset(self, distance: float) -> Path:
+        """Return this path moved sideways by distance metres (left is +): a lane or a road edge."""
+        moved = []
+        for i, (x, y) in enumerate(self.points):
+            (ax, ay) = self.points[max(i - 1, 0)]
+            (bx, by) = self.points[min(i + 1, len(self.points) - 1)]
+            heading = math.atan2(by - ay, bx - ax)  # the direction through this point
+            moved.append((x - math.sin(heading) * distance, y + math.cos(heading) * distance))
+        return Path(moved)
+
+    def locate(self, p: Point) -> tuple[float, float]:
+        """Return (distance along, distance sideways) like project(), sideways + on the left."""
+        along, sideways = self.project(p)
+        x, y, heading = self.at(along)
+        left = math.cos(heading) * (p[1] - y) - math.sin(heading) * (p[0] - x)
+        return along, math.copysign(sideways, left)
+
     @property
     def length(self) -> float:
         """Return the path's total length in metres."""

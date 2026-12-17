@@ -81,7 +81,7 @@ def build_world(data: Any, rng: random.Random) -> World:
 
 def road(data: Any, where: str) -> Road:
     """Return a Road from its table: a width, a start pose and pieces of length and curl."""
-    table(data, where, {"width", "start", "pieces"})
+    table(data, where, {"width", "lanes", "start", "pieces"})
     start = table(require(data, "start", where), f"{where}.start", {"x", "y", "heading"})
     pieces = items(data, "pieces", min_count=1, where=where)
     path = Path.from_pieces(
@@ -90,7 +90,10 @@ def road(data: Any, where: str) -> Road:
         number(start, "heading", f"{where}.start", default=0.0),
         [piece(p, f"{where}.pieces[{i}]") for i, p in enumerate(pieces)],
     )
-    return Road(path, number(data, "width", where, positive=True))
+    lanes = data.get("lanes", 1)
+    if isinstance(lanes, bool) or not isinstance(lanes, int) or lanes < 1:
+        raise MapError(f"{where}.lanes: must be a whole number >= 1, got {lanes!r}")
+    return Road(path, number(data, "width", where, positive=True), lanes)
 
 
 def piece(data: Any, where: str) -> tuple[float, float, float]:
@@ -110,7 +113,7 @@ def piece(data: Any, where: str) -> tuple[float, float, float]:
 
 
 def route(data: dict, roads: list[Road], destination: Point) -> Path:
-    """Return the route: the listed roads joined end to end, cut at the destination.
+    """Return the route: the right-hand lanes of the listed roads, end to end, cut at the goal.
 
     shortcut: the map lists the roads to follow; a map search over a road graph comes with
     junctions (A6).
@@ -119,7 +122,7 @@ def route(data: dict, roads: list[Road], destination: Point) -> Path:
     for i, index in enumerate(items(data, "route", min_count=1)):
         if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(roads):
             raise MapError(f"route[{i}]: no road {index!r}")
-        points += roads[index].path.points[1 if points else 0 :]
+        points += roads[index].lane(forward=True).points[1 if points else 0 :]
     path = Path(points)
     return path.until(path.project(destination)[0])
 
