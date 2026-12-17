@@ -1,9 +1,15 @@
-"""A polyline that roads, routes and pedestrians follow: points joined by straight segments."""
+"""A polyline that roads, routes and pedestrians follow: points joined by straight segments.
+
+Roads are built from pieces of length and curl (from_pieces), as road formats like OpenDRIVE do.
+"""
 
 import math
 from dataclasses import dataclass, field
 
 from hilsim.geometry import Point, project_on_segment
+
+CHORD_ERROR_M = 0.02  # a kept straight line stays this close to the true curve
+WALK_STEP_M = 0.1  # how finely from_pieces walks along a curve
 
 
 @dataclass
@@ -18,6 +24,41 @@ class Path:
         self.starts = [0.0]
         for a, b in zip(self.points, self.points[1:], strict=False):
             self.starts.append(self.starts[-1] + math.dist(a, b))
+
+    @classmethod
+    def from_pieces(
+        cls, x: float, y: float, heading: float, pieces: list[tuple[float, float, float]]
+    ) -> Path:
+        """Return a smooth path from a start pose and (length, curl at start, curl at end) pieces.
+
+        Curl is 1/radius, positive to the left. It walks each piece in small steps, turning by
+        curl x step, and keeps a point only as often as needed to stay within 2 cm of the curve.
+        """
+        points = [(x, y)]
+        for length, curl_start, curl_end in pieces:
+            sharpest = max(abs(curl_start), abs(curl_end))
+            # A straight line of length c across a bend of radius R sits c²/(8R) inside it.
+            keep_every = math.sqrt(8 * CHORD_ERROR_M / sharpest) if sharpest else length
+            steps = max(1, math.ceil(length / WALK_STEP_M))
+            step = length / steps
+            since_kept = 0.0
+            for i in range(steps):
+                curl = curl_start + (curl_end - curl_start) * (i + 0.5) / steps
+                middle = (
+                    heading + curl * step / 2
+                )  # move along the heading halfway through the turn
+                x, y = x + math.cos(middle) * step, y + math.sin(middle) * step
+                heading += curl * step
+                since_kept += step
+                if since_kept >= keep_every - 1e-9 or i == steps - 1:
+                    points.append((x, y))
+                    since_kept = 0.0
+        return cls(points)
+
+    def until(self, along: float) -> Path:
+        """Return the part of this path from its start to a distance along it."""
+        kept = [p for p, start in zip(self.points, self.starts, strict=True) if start < along]
+        return Path([*kept, self.at(along)[:2]])
 
     @property
     def length(self) -> float:

@@ -2,17 +2,12 @@
 # Units: metres, radians, m/s. x points east, y points north.
 name: town
 roads:
-  - width: 7.0 # two lanes of 3.5 m, centred on the points
-    points:
-      - [0, 0]
-      - [150, 0]
-      - [157.76, 1.02]
-      - [165.0, 4.02]
-      - [171.21, 8.79]
-      - [175.98, 15.0]
-      - [178.98, 22.24]
-      - [180, 30]
-      - [180, 160]
+  - width: 7.0 # two lanes of 3.5 m, centred on the line the pieces trace
+    start: {x: 0, y: 0, heading: 0}
+    pieces: # length in m; curl = 1/radius, positive turns left; [a, b] eases from a to b
+      - {length: 150}
+      - {length: 47.124, curl: 0.033333} # a quarter turn left on a 30 m radius
+      - {length: 130}
 sidewalk_width: 2.0
 buildings:
   - {x: 35, y: -15, length: 30, width: 14}
@@ -36,13 +31,4 @@ pedestrians: # on the sidewalks for now; crossing walkers come with the harder r
   - {speed: 1.3, path: [[175.5, 45], [175.5, 140]]}
 start: {x: 5, y: 0, heading: 0}
 destination: {x: 180, y: 150}
-route: # shortcut: listed by hand; a map search over the roads comes with junctions (A6)
-  - [0, 0]
-  - [150, 0]
-  - [157.76, 1.02]
-  - [165.0, 4.02]
-  - [171.21, 8.79]
-  - [175.98, 15.0]
-  - [178.98, 22.24]
-  - [180, 30]
-  - [180, 150]
+route: [0] # the roads to follow, cut at the destination

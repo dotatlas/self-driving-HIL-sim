@@ -79,3 +79,34 @@ def test_ray_misses_segments_behind_or_beside():
     """A segment behind the ray or off to its side is not hit."""
     assert ray_hit((0, 0), 0.0, (-5, -1), (-5, 1)) is None
     assert ray_hit((0, 0), 0.0, (5, 2), (5, 4)) is None
+
+
+def test_a_straight_piece_ends_its_length_ahead_with_two_points():
+    """A piece with no curl is a straight: only its two ends are kept."""
+    path = Path.from_pieces(1, 2, math.pi / 2, [(10, 0, 0)])
+    assert path.points[0] == (1, 2) and len(path.points) == 2
+    assert math.dist(path.points[-1], (1, 12)) < 1e-9
+
+
+def test_a_quarter_turn_ends_at_radius_radius_and_stays_on_the_circle():
+    """Curl 1/R over a quarter circle turns left 90 degrees; every kept point is on the arc."""
+    radius = 30
+    path = Path.from_pieces(0, 0, 0, [(math.pi * radius / 2, 1 / radius, 1 / radius)])
+    assert math.dist(path.points[-1], (radius, radius)) < 0.01
+    assert all(abs(math.dist(p, (0, radius)) - radius) < 0.01 for p in path.points)
+    assert 10 < len(path.points) < 40  # smooth, but not a point every few cm
+    right = Path.from_pieces(0, 0, 0, [(math.pi * radius / 2, -1 / radius, -1 / radius)])
+    assert math.dist(right.points[-1], (radius, -radius)) < 0.01
+
+
+def test_a_spiral_turns_by_its_average_curl_times_its_length():
+    """A curl that changes evenly from 0 to k over L turns the heading by k * L / 2."""
+    path = Path.from_pieces(0, 0, 0, [(20, 0, -0.05), (100, 0, 0)])
+    (ax, ay), (bx, by) = path.points[-2], path.points[-1]
+    assert abs(math.atan2(by - ay, bx - ax) - (-0.05 * 20 / 2)) < 1e-3
+
+
+def test_until_cuts_a_path_at_a_distance_along_it():
+    """until(d) keeps the path's start and ends exactly d along it."""
+    path = Path([(0, 0), (10, 0), (10, 10)]).until(15)
+    assert path.points == [(0, 0), (10, 0), (10.0, 5.0)] and path.length == 15

@@ -21,6 +21,7 @@ from hilsim.world import Road, World
 TOP_KEYS = {"name", "roads", "sidewalk_width", "buildings", "obstacles", "pedestrians"}
 TOP_KEYS |= {"start", "destination", "route"}
 RECT_KEYS = {"x", "y", "length", "width", "heading"}
+MAX_CURL = 0.5  # 1/m: a 2 m radius, sharper than any road
 
 
 class MapError(ValueError):
@@ -71,7 +72,7 @@ def build_world(data: Any, rng: random.Random) -> World:
         roads=roads,
         things=things,
         car=car,
-        route=Path(points(data, "route", "map")),
+        route=route(data, roads, destination),
         destination=destination,
         sidewalk_width=number(data, "sidewalk_width", "map", default=2.0, minimum=0.0),
         name=str(data.get("name", "unnamed")),
@@ -79,9 +80,48 @@ def build_world(data: Any, rng: random.Random) -> World:
 
 
 def road(data: Any, where: str) -> Road:
-    """Return a Road from its table: a centre line and a width."""
-    table(data, where, {"width", "points"})
-    return Road(Path(points(data, "points", where)), number(data, "width", where, positive=True))
+    """Return a Road from its table: a width, a start pose and pieces of length and curl."""
+    table(data, where, {"width", "start", "pieces"})
+    start = table(require(data, "start", where), f"{where}.start", {"x", "y", "heading"})
+    pieces = items(data, "pieces", min_count=1, where=where)
+    path = Path.from_pieces(
+        number(start, "x", f"{where}.start"),
+        number(start, "y", f"{where}.start"),
+        number(start, "heading", f"{where}.start", default=0.0),
+        [piece(p, f"{where}.pieces[{i}]") for i, p in enumerate(pieces)],
+    )
+    return Road(path, number(data, "width", where, positive=True))
+
+
+def piece(data: Any, where: str) -> tuple[float, float, float]:
+    """Return (length, curl at start, curl at end); curl is one number or [start, end]."""
+    table(data, where, {"length", "curl"})
+    length = number(data, "length", where, positive=True)
+    curl = data.get("curl", 0.0)
+    if isinstance(curl, list) and len(curl) == 2:
+        ends = [number({"curl": c}, "curl", where) for c in curl]
+    elif isinstance(curl, list):
+        raise MapError(f"{where}.curl: must be a number or [start, end]")
+    else:
+        ends = [number(data, "curl", where, default=0.0)] * 2
+    if max(abs(c) for c in ends) > MAX_CURL:
+        raise MapError(f"{where}.curl: too sharp, more than {MAX_CURL} (a 2 m radius)")
+    return length, ends[0], ends[1]
+
+
+def route(data: dict, roads: list[Road], destination: Point) -> Path:
+    """Return the route: the listed roads joined end to end, cut at the destination.
+
+    shortcut: the map lists the roads to follow; a map search over a road graph comes with
+    junctions (A6).
+    """
+    points: list[Point] = []
+    for i, index in enumerate(items(data, "route", min_count=1)):
+        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(roads):
+            raise MapError(f"route[{i}]: no road {index!r}")
+        points += roads[index].path.points[1 if points else 0 :]
+    path = Path(points)
+    return path.until(path.project(destination)[0])
 
 
 def rect(data: Any, where: str) -> tuple[float, float, float, float, float]:
@@ -121,13 +161,14 @@ def require(data: dict, key: str, where: str) -> Any:
     return data[key]
 
 
-def items(data: dict, key: str, min_count: int = 0) -> list:
+def items(data: dict, key: str, min_count: int = 0, where: str = "map") -> list:
     """Return the list under key (empty when absent and allowed)."""
     value = data.get(key, [])
+    label = key if where == "map" else f"{where}.{key}"
     if not isinstance(value, list):
-        raise MapError(f"{key}: must be a list")
+        raise MapError(f"{label}: must be a list")
     if len(value) < min_count:
-        raise MapError(f"{key}: needs at least {min_count}")
+        raise MapError(f"{label}: needs at least {min_count}")
     return value
 
 
