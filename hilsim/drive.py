@@ -12,6 +12,8 @@ from hilsim.world import World
 DT = 0.01  # s per tick (D10)
 TIME_LIMIT_S = 180.0
 DRIVERS: dict[str, Callable] = {"scripted": lambda world: ScriptedDriver(world.route)}
+# shortcut: empty until training (A5) saves trained drivers in policies/ and loads them here.
+TRAINED: dict[str, Callable] = {}
 
 
 def drive_step(world: World, driver) -> str | None:

@@ -9,7 +9,7 @@ from pathlib import Path as FilePath
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-from hilsim.drive import DRIVERS, drive_step  # noqa: E402
+from hilsim.drive import DRIVERS, TRAINED, drive_step  # noqa: E402
 from hilsim.hud import (  # noqa: E402
     BIG_FONT_PX,
     DETAILS_WIDTH,
@@ -35,7 +35,7 @@ FPS = 60
 DIM = (80, 86, 94)  # an arrow with no more options past it, or a button not ready yet
 ROW, ROW_SELECTED = (40, 44, 50), (48, 54, 62)
 ACCENT = (76, 110, 245)  # the Start button and the selected row's bar
-SETTINGS = ("map", "driver", "seed", "speed", "start")
+SETTINGS = ("map", "scripted", "trained", "seed", "speed", "start")
 
 
 class Window:
@@ -52,7 +52,9 @@ class Window:
         self.map_index = (
             self.maps.index(map_file.resolve()) if map_file.resolve() in self.maps else 0
         )
-        self.driver_name = "scripted"
+        self.scripted = True  # the checkbox: True runs the scripted driver
+        self.trained = list(TRAINED)  # names of the trained drivers
+        self.trained_index = 0
         self.seed = seed
         self.pacer = Pacer(speed=speed)
         self.sprites = load_sprites(SPRITES)
@@ -97,37 +99,41 @@ class Window:
     def settings_rows(self) -> list[tuple[str, str]]:
         """Return the settings rows: (label, value); the last row is the Start button."""
         speed = "max" if self.pacer.speed == float("inf") else f"{self.pacer.speed:g}x"
-        names = list(DRIVERS)
+        count = len(self.trained)
+        trained = (
+            f"{self.trained[self.trained_index]}  ({self.trained_index + 1} of {count})"
+            if count
+            else "none trained yet"
+        )
+        start = "Start run  (Enter)" if self.driver_name() else "Start run  (no driver chosen)"
         return [
             (
                 "map",
                 f"{self.maps[self.map_index].stem}  ({self.map_index + 1} of {len(self.maps)})",
             ),
-            (
-                "driver",
-                f"{self.driver_name}  ({names.index(self.driver_name) + 1} of {len(names)})",
-            ),
+            ("scripted driver", "on" if self.scripted else "off"),
+            ("trained driver", trained),
             ("seed", str(self.seed)),
             ("playback speed", speed),
-            ("Start run  (Enter)", ""),
+            (start, ""),
         ]
 
-    def hint(self, row: str) -> str:
-        """Return the short muted line under a setting that says what it does."""
-        return {
-            "map": "the roads, buildings, cones and walkers",
-            "driver": "trained drivers will appear here after training (A5)",
-            "seed": "changes the sensor noise; the same seed gives the same run",
-            "speed": "how fast the run plays; + and - change it during the run",
-        }.get(row, "")
+    def driver_name(self) -> str | None:
+        """Return the chosen driver: scripted when ticked, else the trained one, or None."""
+        if self.scripted:
+            return "scripted"
+        return self.trained[self.trained_index] if self.trained else None
+
+    def row_enabled(self, row: str) -> bool:
+        """Return False for a greyed-out row: the trained driver while scripted is ticked."""
+        return not (row == "trained" and self.scripted)
 
     def can_change(self, row: str, step: int) -> bool:
         """Return True if the setting has another option that way. Lists stop at their ends."""
-        names = list(DRIVERS)
         if row == "map":
             return 0 <= self.map_index + step < len(self.maps)
-        if row == "driver":
-            return 0 <= names.index(self.driver_name) + step < len(names)
+        if row == "trained":
+            return self.row_enabled(row) and 0 <= self.trained_index + step < len(self.trained)
         if row == "seed":
             return self.seed + step >= 0
         if row == "speed":
@@ -140,9 +146,8 @@ class Window:
             return
         if row == "map":
             self.map_index += step
-        elif row == "driver":
-            names = list(DRIVERS)
-            self.driver_name = names[names.index(self.driver_name) + step]
+        elif row == "trained":
+            self.trained_index += step
         elif row == "seed":
             self.seed += step
         elif row == "speed":
@@ -151,26 +156,42 @@ class Window:
     def settings_event(self, event) -> None:
         """Handle keys and clicks on the settings screen. The Train button does nothing yet."""
         if event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_UP:
-                self.selected = max(0, self.selected - 1)
-            elif event.key == pygame.K_DOWN:
-                self.selected = min(len(SETTINGS) - 1, self.selected + 1)
+            if event.key in (pygame.K_UP, pygame.K_DOWN):
+                self.move_selection(-1 if event.key == pygame.K_UP else 1)
+            elif SETTINGS[self.selected] == "scripted" and event.key in (
+                pygame.K_LEFT,
+                pygame.K_RIGHT,
+                pygame.K_SPACE,
+            ):
+                self.scripted = not self.scripted
             elif event.key in (pygame.K_LEFT, pygame.K_RIGHT):
                 self.change(SETTINGS[self.selected], 1 if event.key == pygame.K_RIGHT else -1)
             elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                 self.start_run()
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             for i, rect in enumerate(self.settings_rects()):
-                if rect.collidepoint(event.pos):
-                    self.selected = i
-                    if SETTINGS[i] == "start":
-                        self.start_run()
-                        return
+                row = SETTINGS[i]
+                if not rect.collidepoint(event.pos) or not self.row_enabled(row):
+                    continue
+                self.selected = i
+                if row == "start":
+                    self.start_run()
+                elif row == "scripted":
+                    self.scripted = not self.scripted
+                else:
                     left, right = self.arrow_rects(rect)
                     if left.collidepoint(event.pos):
-                        self.change(SETTINGS[i], -1)
+                        self.change(row, -1)
                     elif right.collidepoint(event.pos):
-                        self.change(SETTINGS[i], 1)
+                        self.change(row, 1)
+
+    def move_selection(self, step: int) -> None:
+        """Move the highlight up or down one row, skipping greyed-out rows."""
+        i = self.selected + step
+        while 0 <= i < len(SETTINGS) and not self.row_enabled(SETTINGS[i]):
+            i += step
+        if 0 <= i < len(SETTINGS):
+            self.selected = i
 
     def settings_rects(self) -> list[pygame.Rect]:
         """Return the clickable box of each setting and of the Start button, top to bottom."""
@@ -178,8 +199,10 @@ class Window:
         width = round(self.screen.get_height() * 0.6)
         left = (self.screen.get_width() - width) // 2
         top = self.screen.get_height() // 4
-        rects = [pygame.Rect(left, top + i * 4 * line, width, 2 * line) for i in range(4)]
-        rects.append(pygame.Rect(left, top + 16 * line + line // 2, width, 2 * line))
+        step = 2 * line + line // 2
+        rows = len(SETTINGS) - 1
+        rects = [pygame.Rect(left, top + i * step, width, 2 * line) for i in range(rows)]
+        rects.append(pygame.Rect(left, top + rows * step + line, width, 2 * line))
         return rects
 
     def train_rect(self) -> pygame.Rect:
@@ -195,7 +218,7 @@ class Window:
         return left, right
 
     def draw_settings(self) -> None:
-        """Draw the settings: a title, four rows with hints, the Start and Train buttons, keys."""
+        """Draw the settings: a title, the rows, the Start and Train buttons, and the keys."""
         screen, font, line = self.screen, self.font, self.font.get_linesize()
         pad = line // 2
         screen.fill(PANEL[:3])
@@ -204,27 +227,32 @@ class Window:
         screen.blit(title, (rects[0].left, rects[0].top - title.get_height() - line))
         rows = zip(SETTINGS[:-1], rects, self.settings_rows(), strict=False)
         for i, (row, rect, (name, value)) in enumerate(rows):
+            enabled = self.row_enabled(row)
+            ink = TEXT if enabled else DIM
             selected = i == self.selected
             pygame.draw.rect(screen, ROW_SELECTED if selected else ROW, rect)
             if selected:
                 pygame.draw.rect(
                     screen, ACCENT, (rect.left, rect.top, max(2, pad // 2), rect.height)
                 )
-            label = font.render(name, True, TEXT)
+            label = font.render(name, True, ink)
             screen.blit(label, label.get_rect(midleft=(rect.left + pad + pad // 2, rect.centery)))
             left, right = self.arrow_rects(rect)
+            middle = ((left.right + right.left) // 2, rect.centery)
+            if row == "scripted":
+                self.draw_checkbox(rect, value == "on")
+                continue
             for box, arrow, step in ((left, "<", -1), (right, ">", 1)):
                 mark = font.render(arrow, True, TEXT if self.can_change(row, step) else DIM)
                 screen.blit(mark, mark.get_rect(center=box.center))
-            text = font.render(value, True, TEXT)
-            screen.blit(text, text.get_rect(center=((left.right + right.left) // 2, rect.centery)))
-            hint = font.render(self.hint(row), True, MUTED)
-            screen.blit(hint, (rect.left + pad + pad // 2, rect.bottom + line // 4))
+            text = font.render(value, True, ink if self.trained or row != "trained" else MUTED)
+            screen.blit(text, text.get_rect(center=middle))
         start = rects[-1]
-        pygame.draw.rect(screen, ACCENT, start)
-        if self.selected == len(SETTINGS) - 1:
+        ready = self.driver_name() is not None
+        pygame.draw.rect(screen, ACCENT if ready else ROW, start)
+        if ready and self.selected == len(SETTINGS) - 1:
             pygame.draw.rect(screen, TEXT, start, 2)
-        text = font.render(self.settings_rows()[-1][0], True, TEXT)
+        text = font.render(self.settings_rows()[-1][0], True, TEXT if ready else DIM)
         screen.blit(text, text.get_rect(center=start.center))
         train = self.train_rect()
         pygame.draw.rect(screen, ROW, train)
@@ -233,16 +261,30 @@ class Window:
         keys = font.render("↑↓ choose · ←→ change · Enter start · Q quit", True, MUTED)
         screen.blit(keys, keys.get_rect(midtop=(train.centerx, train.bottom + line)))
 
+    def draw_checkbox(self, row: pygame.Rect, ticked: bool) -> None:
+        """Draw the scripted driver's checkbox in the row's value area, with "on" or "off"."""
+        line = self.font.get_linesize()
+        box = pygame.Rect(0, 0, line, line)
+        box.midleft = (self.arrow_rects(row)[0].centerx, row.centery)
+        pygame.draw.rect(self.screen, TEXT, box, 2)
+        if ticked:
+            pygame.draw.rect(self.screen, ACCENT, box.inflate(-line // 3, -line // 3))
+        word = self.font.render("on" if ticked else "off", True, TEXT)
+        self.screen.blit(word, word.get_rect(midleft=(box.right + line // 2, row.centery)))
+
     # --- the run ---
 
     def start_run(self) -> None:
-        """Load the map with the chosen seed and start a new run."""
+        """Load the map with the chosen seed and start a run; do nothing if no driver is chosen."""
+        name = self.driver_name()
+        if name is None:
+            return
         if self.info.ending:
             self.info.history.append(self.info.ending)
         self.info = RunInfo(self.info.number + 1, None, self.info.history)
         self.world = load_map(self.maps[self.map_index], self.seed)
         self.world.sense()
-        self.driver = DRIVERS[self.driver_name](self.world)
+        self.driver = {**DRIVERS, **TRAINED}[name](self.world)
         width, height = self.screen.get_size()
         self.camera = Camera(width, height, zoom=8.0 * height / 1080)  # same view at 1080p and 4K
         self.in_settings = False

@@ -283,7 +283,6 @@ def test_the_settings_screen_starts_with_its_button_and_training_waits_for_a5():
 
     window = Window(TOWN, seed=1, speed=1.0)
     window.draw_settings()
-    assert all(window.hint(row) for row in SETTINGS[:-1])  # every setting says what it does
 
     def click(pos) -> None:
         window.settings_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=pos))
@@ -292,3 +291,22 @@ def test_the_settings_screen_starts_with_its_button_and_training_waits_for_a5():
     assert window.in_settings
     click(window.settings_rects()[SETTINGS.index("start")].center)
     assert not window.in_settings and window.info.number == 1
+
+
+def test_the_scripted_checkbox_greys_out_the_trained_driver_row():
+    """Ticked: the scripted driver runs and the trained row is off. Unticked with no trained
+    drivers: the row says so and Start does nothing."""
+    from hilsim.window import SETTINGS, Window
+
+    window = Window(TOWN, seed=1, speed=1.0)
+    assert window.scripted and not window.row_enabled("trained")
+    window.selected = SETTINGS.index("scripted")
+    window.settings_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN))
+    assert SETTINGS[window.selected] == "seed"  # the greyed row is skipped
+    rect = window.settings_rects()[SETTINGS.index("scripted")]
+    window.settings_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center))
+    assert not window.scripted and window.row_enabled("trained")
+    assert dict(window.settings_rows())["trained driver"] == "none trained yet"
+    window.draw_settings()
+    window.settings_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN))
+    assert window.in_settings  # no driver chosen: nothing to start
