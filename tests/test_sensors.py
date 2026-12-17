@@ -1,13 +1,14 @@
 """Tests for the car's sensors: readings, mounts, update rates and adding a new sensor."""
 
 import math
+import statistics
 from dataclasses import dataclass
 
 import pytest
 
 from hilsim.car import Car, Controls
 from hilsim.path import Path
-from hilsim.sensors import Lidar, Radar, Sensor
+from hilsim.sensors import Gnss, Imu, Lidar, Radar, Sensor, WheelSpeeds
 from hilsim.things import Building, Obstacle, Pedestrian
 from hilsim.world import Road, World
 
@@ -85,3 +86,35 @@ def test_radar_reports_nothing_when_clear_or_out_of_view():
     for things in ([], [Obstacle(10, 6, 0, 1, 1)]):
         radar = make_world(things, sensors=[Radar()]).sense()["radar"]
         assert radar == {"detected": 0.0, "distance": Radar().max_range, "closing_speed": 0.0}
+
+
+def test_gnss_noise_averages_out():
+    """Over 2000 readings the error averages near 0, with a spread near the 1 m setting."""
+    world, gnss = make_world(), Gnss()
+    errors = [gnss.measure(world)["x"] - world.car.x for _ in range(2000)]
+    assert abs(statistics.mean(errors)) < 0.1
+    assert statistics.stdev(errors) == pytest.approx(gnss.noise, rel=0.1)
+
+
+def test_imu_on_a_steady_circle():
+    """At 5 m/s with the wheel at 0.3 rad: yaw rate v / R and sideways acceleration v^2 / R."""
+    world = make_world(sensors=[Imu()])
+    world.car.speed, world.car.steer = 5.0, 0.3
+    world.step(Controls(gas=0.3, steering=0.3), DT)
+    radius = world.car.params.wheelbase / math.tan(0.3)
+    v, imu = world.car.speed, world.sense()["imu"]
+    assert imu["yaw_rate"] == pytest.approx(v / radius, abs=0.02)
+    assert imu["side_accel"] == pytest.approx(v * v / radius, abs=0.2)
+
+
+def test_wheel_speeds_straight_and_turning():
+    """Straight: all four about the car's speed. Turning left: the right wheels are faster."""
+    world = make_world(sensors=[WheelSpeeds()])
+    world.car.speed = 10.0
+    world.step(Controls(gas=0.5), DT)
+    speeds = world.sense()["wheels"].values()
+    assert all(s == pytest.approx(world.car.speed, abs=0.2) for s in speeds)
+    world.car.steer = 0.3
+    world.step(Controls(gas=0.5, steering=0.3), DT)
+    wheels = world.sense()["wheels"]
+    assert wheels["rear_right"] > wheels["rear_left"] + 0.5

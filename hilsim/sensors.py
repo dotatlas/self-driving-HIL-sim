@@ -142,3 +142,62 @@ class Radar(Sensor):
             "distance": max(0.0, world.noise.gauss(distance, self.distance_noise)),
             "closing_speed": world.noise.gauss(closing, self.speed_noise),
         }
+
+
+@dataclass
+class Gnss(Sensor):
+    """Satellite positioning: the car's x and y with noise.
+
+    shortcut: independent noise each reading; real GNSS error drifts slowly.
+    """
+
+    name: str = "gnss"
+    period_steps: int = 10  # 10 Hz
+    noise: float = 1.0  # m, a phone-grade receiver
+
+    def measure(self, world: World) -> Reading:
+        """Return the car's position with noise."""
+        car, gauss = world.car, world.noise.gauss
+        return {"x": gauss(car.x, self.noise), "y": gauss(car.y, self.noise)}
+
+
+@dataclass
+class Imu(Sensor):
+    """An inertial unit: forward and sideways acceleration, and yaw rate, as the car feels them."""
+
+    name: str = "imu"
+    accel_noise: float = 0.05  # m/s^2
+    yaw_noise: float = 0.005  # rad/s
+
+    def measure(self, world: World) -> Reading:
+        """Return the accelerations and yaw rate with noise; sideways is v x yaw rate."""
+        car, gauss = world.car, world.noise.gauss
+        return {
+            "forward_accel": gauss(car.accel, self.accel_noise),
+            "side_accel": gauss(car.speed * car.yaw_rate, self.accel_noise),
+            "yaw_rate": gauss(car.yaw_rate, self.yaw_noise),
+        }
+
+
+@dataclass
+class WheelSpeeds(Sensor):
+    """The speed of each wheel: the outer wheels turn faster in a turn.
+
+    shortcut: front wheels read the same as the rear ones; fine for a kinematic car.
+    """
+
+    name: str = "wheels"
+    track: float = 1.6  # m between the left and right wheels
+    noise: float = 0.05  # m/s
+
+    def measure(self, world: World) -> Reading:
+        """Return the four wheel speeds with noise; left turns (yaw rate > 0) speed up the right."""
+        car, gauss = world.car, world.noise.gauss
+        left = car.speed - car.yaw_rate * self.track / 2
+        right = car.speed + car.yaw_rate * self.track / 2
+        return {
+            "front_left": gauss(left, self.noise),
+            "front_right": gauss(right, self.noise),
+            "rear_left": gauss(left, self.noise),
+            "rear_right": gauss(right, self.noise),
+        }
