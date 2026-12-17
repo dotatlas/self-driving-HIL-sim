@@ -11,7 +11,17 @@ import pytest  # noqa: E402
 
 from hilsim.car import Controls  # noqa: E402
 from hilsim.mapfile import load_map  # noqa: E402
-from hilsim.view import COLORS, Camera, draw_world, load_sprites  # noqa: E402
+from hilsim.pacing import Pacer  # noqa: E402
+from hilsim.view import (  # noqa: E402
+    COLORS,
+    Camera,
+    RunInfo,
+    draw_panels,
+    draw_world,
+    load_sprites,
+    make_font,
+    stat_lines,
+)
 
 TOWN = Path(__file__).resolve().parent.parent / "maps" / "town.yaml"
 
@@ -81,3 +91,23 @@ def test_world_to_screen():
     assert camera.to_screen((10, 5)) == (400, 300)
     assert camera.to_screen((11, 5)) == (408, 300)
     assert camera.to_screen((10, 6)) == (400, 292)
+
+
+def test_the_stats_panel_lists_every_stat_and_sensor_and_worst_cases_fit(world):
+    """Every sensor has a heading row, and extreme values still fit their fixed width."""
+    rows = dict(stat_lines(world))
+    for name in ("CAR", "LIDAR", "RADAR", "GNSS", "IMU", "WHEELS", "speed", "closing speed"):
+        assert name in rows
+    world.car.speed, world.car.accel, world.car.odometer = 99.99, -888.88, 99999.9
+    assert all(len(value) <= 22 for _, value in stat_lines(world))
+
+
+def test_panels_draw_without_a_screen(world):
+    """Both panels draw at 1080p without error and leave the world as it was."""
+    pygame.font.init()
+    before = snapshot(world)
+    surface = pygame.Surface((1920, 1080))
+    draw_panels(
+        surface, world, RunInfo(3, None, ["arrived", "hit a pedestrian"]), Pacer(), make_font(1080)
+    )
+    assert snapshot(world) == before
