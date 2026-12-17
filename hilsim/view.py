@@ -242,7 +242,9 @@ def draw_radar(surface, camera: Camera, world: World, radar: Radar, px: float, f
     pygame.draw.line(surface, RADAR_TARGET, far[0], far[1], max(2, round(3 * px)))
     if font:
         closing = radar.reading["closing_speed"]
-        label(surface, font, f"radar {reach:.0f} m, closing {closing:.1f} m/s", far[0])
+        label(
+            surface, font, f"radar {reach:.0f} m, closing {closing:.1f} m/s", far[0], camera.width
+        )
 
 
 def draw_gnss(surface, camera: Camera, world: World, gnss: Gnss, px: float, font) -> None:
@@ -265,10 +267,10 @@ def draw_goal(surface, camera: Camera, goal: Point, px: float, font) -> None:
     pygame.draw.circle(surface, GOAL, centre, radius, max(2, round(3 * px)))
     pygame.draw.circle(surface, GOAL, centre, max(2, round(3 * px)))
     if font:
-        label(surface, font, "goal", (centre[0] + radius, centre[1] - radius))
+        label(surface, font, "goal", (centre[0] + radius, centre[1] - radius), camera.width)
 
 
-def label(surface, font, text: str, at: tuple[int, int]) -> None:
-    """Write a short label on a dark backing, its top left corner at a pixel."""
+def label(surface, font, text: str, at: tuple[int, int], right_edge: int) -> None:
+    """Write a short label on a dark backing at a pixel, moved left to end before right_edge."""
     rendered = font.render(f" {text} ", True, TEXT, PANEL[:3])
-    surface.blit(rendered, at)
+    surface.blit(rendered, (min(at[0], right_edge - rendered.get_width()), at[1]))
