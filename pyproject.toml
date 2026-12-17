@@ -5,6 +5,7 @@ description = "A car that learns to drive in a simulator, then drives behind an 
 requires-python = "==3.14.*"
 dependencies = [
     "cantools==45.1.0",
+    "pygame-ce==2.5.8",
     "python-can[seeedstudio]==4.6.1",
     "pyyaml==6.0.4",
 ]
