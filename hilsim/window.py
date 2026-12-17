@@ -11,7 +11,7 @@ import pygame  # noqa: E402
 
 from hilsim.drive import DRIVERS, drive_step  # noqa: E402
 from hilsim.mapfile import load_map  # noqa: E402
-from hilsim.pacing import Pacer  # noqa: E402
+from hilsim.pacing import SPEEDS, Pacer  # noqa: E402
 from hilsim.view import (  # noqa: E402
     MUTED,
     PANEL,
@@ -28,6 +28,7 @@ REPO = FilePath(__file__).resolve().parent.parent
 MAPS = REPO / "maps"
 SPRITES = REPO / "assets" / "sprites"
 FPS = 60
+DIM = (80, 86, 94)  # an arrow with no more options past it
 SETTINGS = ("map", "driver", "seed", "speed", "start")
 KEYS_HELP = (
     "Space pause · +/- speed · F view · wheel zoom · L lidar · R restart · N next seed"
@@ -87,23 +88,45 @@ class Window:
     def settings_rows(self) -> list[tuple[str, str]]:
         """Return the settings rows: (name, value)."""
         speed = "max" if self.pacer.speed == float("inf") else f"{self.pacer.speed:g}x"
+        names = list(DRIVERS)
         return [
-            ("map", self.maps[self.map_index].stem),
-            ("driver", self.driver_name),
+            (
+                "map",
+                f"{self.maps[self.map_index].stem}  ({self.map_index + 1} of {len(self.maps)})",
+            ),
+            (
+                "driver",
+                f"{self.driver_name}  ({names.index(self.driver_name) + 1} of {len(names)})",
+            ),
             ("seed", str(self.seed)),
             ("speed", speed),
             ("start", "press Enter"),
         ]
 
-    def change(self, row: str, step: int) -> None:
-        """Change a setting one step left (-1) or right (+1)."""
+    def can_change(self, row: str, step: int) -> bool:
+        """Return True if the setting has another option that way. Lists stop at their ends."""
+        names = list(DRIVERS)
         if row == "map":
-            self.map_index = (self.map_index + step) % len(self.maps)
+            return 0 <= self.map_index + step < len(self.maps)
+        if row == "driver":
+            return 0 <= names.index(self.driver_name) + step < len(names)
+        if row == "seed":
+            return self.seed + step >= 0
+        if row == "speed":
+            return 0 <= SPEEDS.index(self.pacer.speed) + step < len(SPEEDS)
+        return False
+
+    def change(self, row: str, step: int) -> None:
+        """Change a setting one step left (-1) or right (+1), if there is an option that way."""
+        if not self.can_change(row, step):
+            return
+        if row == "map":
+            self.map_index += step
         elif row == "driver":
             names = list(DRIVERS)
-            self.driver_name = names[(names.index(self.driver_name) + step) % len(names)]
+            self.driver_name = names[names.index(self.driver_name) + step]
         elif row == "seed":
-            self.seed = max(0, self.seed + step)
+            self.seed += step
         elif row == "speed":
             self.pacer.faster() if step > 0 else self.pacer.slower()
 
@@ -124,8 +147,12 @@ class Window:
                     self.selected = i
                     if SETTINGS[i] == "start":
                         self.start_run()
-                    else:
-                        self.change(SETTINGS[i], 1 if event.pos[0] > rect.centerx else -1)
+                        return
+                    left, right = self.arrow_rects(rect)
+                    if left.collidepoint(event.pos):
+                        self.change(SETTINGS[i], -1)
+                    elif right.collidepoint(event.pos):
+                        self.change(SETTINGS[i], 1)
 
     def settings_rects(self) -> list[pygame.Rect]:
         """Return the clickable rectangle of each settings row."""
@@ -134,6 +161,13 @@ class Window:
         left = (self.screen.get_width() - width) // 2
         top = self.screen.get_height() // 2 - line * len(SETTINGS) // 2
         return [pygame.Rect(left, top + i * line, width, line - 4) for i in range(len(SETTINGS))]
+
+    def arrow_rects(self, row: pygame.Rect) -> tuple[pygame.Rect, pygame.Rect]:
+        """Return the '<' and '>' boxes of a settings row; drawing and clicks share them."""
+        value_left = row.left + row.width * 2 // 5
+        left = pygame.Rect(value_left, row.top, row.height, row.height)
+        right = pygame.Rect(row.right - row.height, row.top, row.height, row.height)
+        return left, right
 
     def draw_settings(self) -> None:
         """Draw the settings screen: one row per setting, the selected one highlighted."""
@@ -148,11 +182,17 @@ class Window:
             pad = self.font.get_linesize() // 2
             label = self.font.render(name, True, MUTED)
             self.screen.blit(label, (rect.left + pad, rect.centery - label.get_height() // 2))
-            shown = value if name == "start" else f"<  {value}  >"
-            text = self.font.render(shown, True, TEXT)
-            self.screen.blit(
-                text, (rect.right - pad - text.get_width(), rect.centery - text.get_height() // 2)
-            )
+            text = self.font.render(value, True, TEXT)
+            if name == "start":
+                self.screen.blit(text, text.get_rect(midright=(rect.right - pad, rect.centery)))
+                continue
+            left, right = self.arrow_rects(rect)
+            for box, arrow, step in ((left, "<", -1), (right, ">", 1)):
+                shade = TEXT if self.can_change(name, step) else DIM
+                mark = self.font.render(arrow, True, shade)
+                self.screen.blit(mark, mark.get_rect(center=box.center))
+            middle = ((left.right + right.left) // 2, rect.centery)
+            self.screen.blit(text, text.get_rect(center=middle))
 
     # --- the run ---
 

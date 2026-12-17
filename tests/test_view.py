@@ -130,3 +130,26 @@ def test_the_window_draws_settings_and_a_run_without_a_screen(tmp_path):
     window.draw_run()
     assert window.info.ending == "left the road"
     pygame.image.save(window.screen, tmp_path / "frame.png")
+
+
+def test_settings_arrows_go_both_ways_and_stop_at_the_ends():
+    """Clicking '<' lowers a setting, '>' raises it, and an end with no more options is dimmed."""
+    from hilsim.window import SETTINGS, Window
+
+    window = Window(TOWN, seed=1, speed=1.0)
+
+    def click(row: str, side: int) -> None:
+        rect = window.settings_rects()[SETTINGS.index(row)]
+        pos = window.arrow_rects(rect)[side].center
+        window.settings_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=pos))
+
+    click("seed", 0)
+    assert window.seed == 0
+    click("seed", 1)
+    assert window.seed == 1
+    click("speed", 0)
+    assert window.pacer.speed == 0.5
+    window.seed = 0
+    assert not window.can_change("seed", -1)
+    assert not window.can_change("map", -1)  # the first map: nothing before it
+    window.draw_settings()
