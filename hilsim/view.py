@@ -22,13 +22,14 @@ from hilsim.world import World  # noqa: E402
 GRASS = (230, 234, 225)
 SIDEWALK = (206, 212, 218)
 ROAD = (73, 80, 87)
-LANE_MARK = (134, 142, 150)
+LANE_MARK = (250, 176, 5)  # yellow dashes: the centre line between the two directions
 # The things that matter, loud. Each colour means one thing.
 COLORS = {
     "building": (173, 181, 189),
     "obstacle": (247, 103, 7),
     "pedestrian": (28, 126, 214),
     "car": (248, 249, 250),
+    "vehicle": (156, 54, 181),  # other traffic
 }
 OUTLINE = (33, 37, 41)
 RING = (248, 249, 250)  # the white ring around a walker
@@ -42,6 +43,7 @@ LAYER_COLORS = {
 LAYER_COLORS["labels"] = (248, 249, 250)  # the name tags over things
 LAYERS = {"route": True, "lidar": True, "radar": True, "gnss": False, "labels": True}  # at start
 NAMES = {"pedestrian": "pedestrian", "obstacle": "obstacle", "building": "building", "car": "car"}
+NAMES["vehicle"] = "vehicle"
 BUILDING_NAME = (110, 118, 126)  # a building's name sits quietly inside it
 GOAL = LAYER_COLORS["route"]
 RADAR_TARGET = (11, 114, 133)
@@ -170,6 +172,9 @@ def draw_thing(surface, camera: Camera, thing: Thing, sprites, px: float) -> Non
     shortcut: every obstacle is drawn as a cone; draw footprints when maps get big obstacles.
     """
     kind = type(thing).__name__.lower()
+    if kind == "vehicle":
+        draw_car_shape(surface, camera, thing, thing.length, kind, sprites, px)
+        return
     if kind == "building" or kind in sprites:
         draw_box(surface, camera, thing.corners(), thing.heading, kind, sprites)
         return
@@ -223,6 +228,8 @@ def tag(
 
     Return the tag's rectangle (empty when skipped).
     """
+    if not (0 <= centre_x <= right_edge and 0 <= bottom <= surface.get_height()):
+        return pygame.Rect(0, 0, 0, 0)  # the thing is off screen: no tag
     rendered = font.render(f" {text} ", True, TEXT, PANEL[:3])
     rect = rendered.get_rect(bottom=bottom, centerx=centre_x)
     rect.left = min(max(0, rect.left), right_edge - rect.width)
@@ -233,17 +240,24 @@ def tag(
 
 
 def draw_car(surface, camera: Camera, world: World, sprites, px: float) -> None:
-    """Draw the car white with a dark outline and a line from its centre to its front bumper."""
+    """Draw our car: white, with a dark outline and a line to its front bumper."""
     car = world.car
-    draw_box(surface, camera, car.corners(), car.heading, "car", sprites)
-    if "car" in sprites:
+    draw_car_shape(surface, camera, car, car.params.length, "car", sprites, px)
+
+
+def draw_car_shape(surface, camera: Camera, body, length: float, kind: str, sprites, px: float):
+    """Draw a car-shaped thing (our car or a vehicle) in its colour, outlined, with a nose line."""
+    draw_box(surface, camera, body.corners(), body.heading, kind, sprites)
+    if kind in sprites:
         return
     width = max(1, round(2 * px))
-    pygame.draw.polygon(surface, OUTLINE, [camera.to_screen(c) for c in car.corners()], width)
-    half = car.params.length / 2
-    nose = (car.x + math.cos(car.heading) * half, car.y + math.sin(car.heading) * half)
+    pygame.draw.polygon(surface, OUTLINE, [camera.to_screen(c) for c in body.corners()], width)
+    nose = (
+        body.x + math.cos(body.heading) * length / 2,
+        body.y + math.sin(body.heading) * length / 2,
+    )
     pygame.draw.line(
-        surface, OUTLINE, camera.to_screen((car.x, car.y)), camera.to_screen(nose), width
+        surface, OUTLINE, camera.to_screen((body.x, body.y)), camera.to_screen(nose), width
     )
 
 

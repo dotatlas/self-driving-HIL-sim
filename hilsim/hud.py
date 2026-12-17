@@ -108,7 +108,7 @@ def direction_word(bearing_deg: float) -> str:
 
 def stat_lines(world: World) -> list[tuple[str, str]]:
     """Return (label, value) rows for the details panel; a row with no value is a heading."""
-    car = world.car
+    car, lanes = world.car, world.check()  # check() only reads the world
     rows = [
         ("CAR (true values)", ""),
         ("speed", f"{car.speed:.2f} m/s ({car.speed * MPH_PER_MPS:.1f} mph)"),
@@ -118,6 +118,8 @@ def stat_lines(world: World) -> list[tuple[str, str]]:
         ("yaw rate", f"{math.degrees(car.yaw_rate):.1f}°/s"),
         ("gas, brake", f"{car.gas * 100:.0f}%, {car.brake * 100:.0f}%"),
         ("position", f"{car.x:.1f}, {car.y:.1f} m"),
+        ("lane offset", f"{lanes.lane_offset:+.2f} m"),
+        ("side of road", "WRONG SIDE" if lanes.wrong_side else "own side"),
         ("odometer", f"{car.odometer:.1f} m"),
         ("SENSORS (what the driver sees)", ""),
     ]

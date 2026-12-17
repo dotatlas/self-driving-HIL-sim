@@ -325,3 +325,32 @@ def test_labels_name_each_thing_and_turn_off_with_their_layer(world):
     draw_world(on, world, camera, {}, {**NO_LAYERS, "labels": True}, font)
     assert pygame.image.tobytes(off, "RGB") != pygame.image.tobytes(on, "RGB")
     assert {"pedestrian", "obstacle", "building", "car"} <= set(NAMES.values())
+
+
+def test_vehicles_draw_as_cars_in_their_own_colour(world):
+    """A vehicle in view shows its colour on the map."""
+    from hilsim.things import Vehicle
+
+    vehicle = next(t for t in world.things if isinstance(t, Vehicle))
+    surface = pygame.Surface((1920, 1080))
+    camera = Camera(1920, 1080, center=(vehicle.x, vehicle.y), follow=False)
+    draw_world(surface, world, camera, {}, NO_LAYERS)
+    assert count(surface, COLORS["vehicle"]) > 100
+
+
+def test_things_off_screen_get_no_tag(world):
+    """Tags are only written for things inside the map area, never pinned to its edge."""
+    pygame.font.init()
+    font = make_font(1080)
+    camera = Camera(1920, 1080, center=(-500.0, -500.0), follow=False)  # looking at empty grass
+    surface = pygame.Surface((1920, 1080))
+    draw_world(surface, world, camera, {}, {**NO_LAYERS, "labels": True}, font)
+    assert count(surface, GRASS) == 1920 * 1080
+
+
+def test_the_details_show_the_lane_facts(world):
+    """The details panel says how far the car is from its lane and which side of the road."""
+    rows = dict(stat_lines(world))
+    assert rows["lane offset"].endswith("m") and rows["side of road"] == "own side"
+    world.car.y = 1.0
+    assert dict(stat_lines(world))["side of road"] == "WRONG SIDE"
