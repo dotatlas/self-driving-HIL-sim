@@ -8,12 +8,13 @@ It is built in two parts.
 - **A simple world:** one map with a road, sidewalks, buildings, obstacles and pedestrians who walk and cross. The map is stored as data, so new maps can be made later.
 - **The car** has gas, brake and steering, and the stats a self-driving car needs about itself: speed, acceleration, steering angle, heading, position and more.
 - **Its sensors:** a 360° lidar, a front radar, GPS, an IMU and wheel speeds. More can be added later.
-- **The driver is a PyTorch model.** It reads the stats and the sensors and decides gas, brake and steering. Each attempt to reach a destination is a run: arriving scores well, hitting anything scores badly, and the model learns from many runs.
+- **The driver is a planner plus a tracker.** A PyTorch model reads the sensors and the route and predicts the path the car should take over the next few seconds. A plain tracker, not learned, turns that path into gas, brake and steering. Each attempt to reach a destination is a run: arriving scores well, hitting anything scores badly, and the model learns from many runs.
+- **The window draws the predicted path** as a live line ahead of the car, separate from the route.
 - **Training runs without a window by default,** much faster than real time. A top-down window can be turned on to watch a run: the car on the map, every stat and sensor value, and which run it is.
 
 **Part 2: the safety computer (an STM32 on a real CAN bus)**
-- The driver's commands no longer go straight to the car. They go over a car network to an STM32 microcontroller, the safety computer.
-- On its own fixed cycle, the STM32 checks the commands and the sensor data. A good command passes through; when the car gets too close, it brakes on its own. It reports every time it steps in, and each time counts against the run's score, so the driver learns to need it less.
+- The tracker's commands no longer go straight to the car. They go over a car network to an STM32 microcontroller, the safety computer.
+- On its own fixed cycle, the STM32 checks the commands and the sensor data. A good command passes through; when the car gets too close, it brakes on its own. It reports every time it steps in, and each time counts against the run's score, so the driver learns to need it less. After it steps in, the next path starts from where the car really is.
 
 ## Try it
 
