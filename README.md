@@ -34,7 +34,7 @@ On Windows, `run.bat` shows the same commands as a menu: pick "Watch a run". In 
   <img alt="Training: a seed picks a random start and goal on the map. Each step the simulator feeds the sensors, the PyTorch driver tries a move, the safety ECU (its C code on the PC) checks it, and the car moves. The score of each step goes to the trainer, which updates the driver. Many runs go in parallel with no window, and the finished driver is saved with a model card." src="docs/training.png">
 </picture>
 
-Training runs on the PC only, with no window, one run per CPU core and thousands of runs. Each run starts at a random spot with a random goal. The driver tries moves, the score says how each step went (arriving is good, crashing is bad), and the trainer makes the better moves more likely. Every move first passes the safety ECU, here its C code running on the PC (SIL), so training stays fast.
+Training runs on the PC only, with no window, one run per CPU core and thousands of runs. Each run starts at a random spot with a random goal. The driver tries paths, the tracker drives each one, the score says how each step went (arriving is good, crashing is bad), and the trainer makes the better paths more likely. Every command first passes the safety ECU, here its C code running on the PC (SIL), so training stays fast.
 
 ## How a trained driver runs
 
@@ -43,7 +43,7 @@ Training runs on the PC only, with no window, one run per CPU core and thousands
   <img alt="Running: in the window's settings panel you pick the map, the driver, the seed, and the safety ECU. A route along the roads from the start to the goal feeds the simulator and gives the driver its next waypoints. The trained driver's request and the sensor readings go to the safety ECU, either the C code on the PC (SIL), the real STM32 over USB and CAN (HIL, the default), or both compared side by side. The final command moves the car, and the top-down window shows the map, every stat and the run." src="docs/running.png">
 </picture>
 
-In the window you pick the map, the driver, the seed and the safety ECU before a run. The route follows the roads from start to goal, and the driver steers toward its next waypoints. The safety ECU is the real STM32 by default (HIL). Tick SIL to use the PC copy instead, or tick both to compare their decisions step by step. The car obeys only the ECU's final command, and every time the ECU steps in, the run scores lower.
+In the window you pick the map, the driver, the seed and the safety ECU before a run. The route follows the roads from start to goal; the driver plans a path toward its next waypoints, and the tracker steers along it. The safety ECU is the real STM32 by default (HIL). Tick SIL to use the PC copy instead, or tick both to compare their decisions step by step. The car obeys only the ECU's final command, and every time the ECU steps in, the run scores lower.
 
 ## License
 MIT, see [LICENSE](LICENSE). Third-party code keeps its own license.
