@@ -17,6 +17,7 @@ from hilsim.hud import (  # noqa: E402
     drive_lines,
     ending_title,
     layer_lines,
+    make_font,
     run_line,
     stat_lines,
 )
@@ -26,6 +27,7 @@ from hilsim.view import (  # noqa: E402
     GRASS,
     LAYER_COLORS,
     LAYERS,
+    NAMES,
     ROAD,
     SIDEWALK,
     Camera,
@@ -274,7 +276,7 @@ def test_walkers_stay_visible_when_zoomed_out(world):
     camera = Camera(1920, 1080, zoom=2)
     camera.update(world)
     draw_world(surface, world, camera, {}, NO_LAYERS)
-    assert count(surface, COLORS["pedestrian"]) >= 4 * 50  # 4 walkers, each well over 50 px
+    assert count(surface, COLORS["pedestrian"]) >= 4 * 300  # 4 walkers, each a clear dot
 
 
 def test_the_settings_screen_starts_with_its_button_and_training_waits_for_a5():
@@ -310,3 +312,16 @@ def test_the_scripted_checkbox_greys_out_the_trained_driver_row():
     window.draw_settings()
     window.settings_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN))
     assert window.in_settings  # no driver chosen: nothing to start
+
+
+def test_labels_name_each_thing_and_turn_off_with_their_layer(world):
+    """With the labels layer on, names are written on the map; off, the picture has none."""
+    pygame.font.init()
+    font = make_font(1080)
+    camera = Camera(1920, 1080)
+    camera.update(world)
+    off, on = pygame.Surface((1920, 1080)), pygame.Surface((1920, 1080))
+    draw_world(off, world, camera, {}, NO_LAYERS, font)
+    draw_world(on, world, camera, {}, {**NO_LAYERS, "labels": True}, font)
+    assert pygame.image.tobytes(off, "RGB") != pygame.image.tobytes(on, "RGB")
+    assert {"pedestrian", "obstacle", "building", "car"} <= set(NAMES.values())

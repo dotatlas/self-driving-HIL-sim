@@ -39,11 +39,14 @@ LAYER_COLORS = {
     "radar": (34, 184, 207),
     "gnss": (112, 72, 232),
 }
-LAYERS = {"route": True, "lidar": True, "radar": True, "gnss": False}  # on or off at start
+LAYER_COLORS["labels"] = (248, 249, 250)  # the name tags over things
+LAYERS = {"route": True, "lidar": True, "radar": True, "gnss": False, "labels": True}  # at start
+NAMES = {"pedestrian": "pedestrian", "obstacle": "obstacle", "building": "building", "car": "car"}
+BUILDING_NAME = (110, 118, 126)  # a building's name sits quietly inside it
 GOAL = LAYER_COLORS["route"]
 RADAR_TARGET = (11, 114, 133)
 RADAR_ALPHA = 40  # of 255: the radar's wedge is faint so the road shows through
-MIN_MARK_PX = 6  # walkers and cones never shrink below this radius (at 1080p)
+MIN_MARK_PX = 12  # walkers and cones never shrink below this radius (at 1080p)
 SPRITE_NAMES = tuple(COLORS)
 ZOOM_LIMITS = (2.0, 40.0)  # px per m
 PANEL = (25, 28, 33, 215)  # dark, slightly see-through
@@ -124,6 +127,8 @@ def draw_world(
         if draw and layers.get(sensor.name) and sensor.reading:
             draw(surface, camera, world, sensor, px, font)
     draw_goal(surface, camera, world.destination, px, font)
+    if layers.get("labels") and font:
+        draw_labels(surface, camera, world, px, font)
 
 
 def offset_line(points: list[Point], offset: float) -> list[Point]:
@@ -179,14 +184,62 @@ def draw_thing(surface, camera: Camera, thing: Thing, sprites, px: float) -> Non
         draw_box(surface, camera, thing.corners(), thing.heading, kind, sprites)
         return
     x, y = camera.to_screen((thing.x, thing.y))
-    size = max(MIN_MARK_PX * px, max(thing.length, thing.width) / 2 * camera.zoom)
+    size = mark_size(thing, camera, px)
     if kind == "pedestrian":
-        pygame.draw.circle(surface, RING, (x, y), size + max(1, round(2 * px)))
+        pygame.draw.circle(surface, RING, (x, y), size + max(2, round(3 * px)))
         pygame.draw.circle(surface, COLORS["pedestrian"], (x, y), size)
         return
     cone = [(x, y - size), (x - size, y + 0.8 * size), (x + size, y + 0.8 * size)]
     pygame.draw.polygon(surface, COLORS["obstacle"], cone)
-    pygame.draw.polygon(surface, OUTLINE, cone, 1)
+    stripe = round(0.3 * size)  # the white band of a traffic cone
+    pygame.draw.line(surface, RING, (x - size // 2, y + stripe), (x + size // 2, y + stripe), 2)
+    pygame.draw.polygon(surface, OUTLINE, cone, max(1, round(2 * px)))
+
+
+def mark_size(thing: Thing, camera: Camera, px: float) -> float:
+    """Return the radius in pixels of a walker's or cone's mark: true size, never below 12 px."""
+    return max(MIN_MARK_PX * px, max(thing.length, thing.width) / 2 * camera.zoom)
+
+
+def draw_labels(surface, camera: Camera, world: World, px: float, font) -> None:
+    """Write each thing's name: a tag above walkers, cones and the car; quietly inside buildings.
+
+    A building's name shows only if it fits inside; a tag that would cover another is skipped.
+    """
+    car = world.car
+    x, y = camera.to_screen((car.x, car.y))
+    above = y - car.params.length / 2 * camera.zoom - 3 * px  # clear of the car at any heading
+    taken = [tag(surface, font, NAMES["car"], x, round(above), camera.width, [])]
+    for thing in world.things:
+        kind = type(thing).__name__.lower()
+        x, y = camera.to_screen((thing.x, thing.y))
+        if kind == "building":
+            name = font.render(NAMES[kind], True, BUILDING_NAME)
+            corners = [pygame.Rect(camera.to_screen(c), (0, 0)) for c in thing.corners()]
+            box = corners[0].unionall(corners[1:])  # the building's on-screen bounds
+            if name.get_width() < box.width and name.get_height() < box.height:
+                surface.blit(name, name.get_rect(center=(x, y)))
+            continue
+        above = y - mark_size(thing, camera, px) - 3 * px
+        taken.append(
+            tag(surface, font, NAMES.get(kind, kind), x, round(above), camera.width, taken)
+        )
+
+
+def tag(
+    surface, font, text: str, centre_x: int, bottom: int, right_edge: int, taken
+) -> pygame.Rect:
+    """Write a name tag centred above a point, inside the map area, unless it covers a taken one.
+
+    Return the tag's rectangle (empty when skipped).
+    """
+    rendered = font.render(f" {text} ", True, TEXT, PANEL[:3])
+    rect = rendered.get_rect(bottom=bottom, centerx=centre_x)
+    rect.left = min(max(0, rect.left), right_edge - rect.width)
+    if rect.collidelist(taken) != -1:
+        return pygame.Rect(0, 0, 0, 0)
+    surface.blit(rendered, rect)
+    return rect
 
 
 def draw_car(surface, camera: Camera, world: World, sprites, px: float) -> None:

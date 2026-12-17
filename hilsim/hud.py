@@ -26,7 +26,7 @@ KEYS = (
     ("+ / -", "playback speed"),
     ("F", "follow the car or show the whole map"),
     ("mouse wheel", "zoom"),
-    ("1 - 4", "turn a map layer on or off"),
+    ("1 - 5", "turn a map layer on or off"),
     ("Tab", "every car stat and sensor value"),
     ("R, or Enter at the end", "run again"),
     ("N", "next seed"),
@@ -205,7 +205,8 @@ def draw_legend(surface, font, layers: dict[str, bool], bottom_right: tuple[int,
     width, height = 11 * line, line * (len(rows) + 1) + 2 * pad
     left, top = bottom_right[0] - width, bottom_right[1] - height
     panel(surface, pygame.Rect(left, top, width, height))
-    surface.blit(font.render("LAYERS (keys 1-4)", True, MUTED), (left + pad, top + pad))
+    title = f"LAYERS (keys 1-{len(rows)})"
+    surface.blit(font.render(title, True, MUTED), (left + pad, top + pad))
     for i, (key, name, state) in enumerate(rows):
         y = top + pad + (i + 1) * line
         on = state == "ON"
