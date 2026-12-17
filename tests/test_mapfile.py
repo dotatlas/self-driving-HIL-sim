@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from hilsim.mapfile import MapError, load_map
-from hilsim.things import Building, Obstacle, Pedestrian
+from hilsim.things import Building, Obstacle, Pedestrian, Vehicle
 
 TOWN = Path(__file__).resolve().parent.parent / "maps" / "town.yaml"
 
@@ -16,7 +16,7 @@ def test_the_town_map_loads():
     world = load_map(TOWN, seed=1)
     assert world.name == "town" and len(world.roads) == 1
     kinds = {type(t) for t in world.things}
-    assert kinds == {Building, Obstacle, Pedestrian}
+    assert kinds == {Building, Obstacle, Pedestrian, Vehicle}
     assert (world.car.x, world.car.y) == (5, -1.75)
     assert not world.check().off_road and world.check().hit is None
 
@@ -50,6 +50,11 @@ def broken(tmp_path, change) -> Path:
         (lambda d: d["roads"][0]["pieces"][1].update(curl="left"), "pieces[1].curl: must be"),
         (lambda d: d.update(route=[3]), "route[0]: no road 3"),
         (lambda d: d["roads"][0].update(lanes=0), "roads[0].lanes: must be a whole number >= 1"),
+        (
+            lambda d: d["vehicles"][0].update(lane="up"),
+            "vehicles[0].lane: must be ours or oncoming",
+        ),
+        (lambda d: d["vehicles"][1].update(road=4), "vehicles[1].road: no road 4"),
         (lambda d: d["start"].update(y=40), "start: not on a road"),
         (lambda d: d["buildings"][0].update(widht=3), "buildings[0]: unknown key 'widht'"),
     ],
@@ -73,3 +78,12 @@ def test_the_town_route_keeps_to_the_right_hand_lane():
     world = load_map(TOWN, seed=1)
     centre = world.roads[0].path
     assert all(abs(centre.locate(p)[1] + 1.75) < 0.02 for p in world.route.points)
+
+
+def test_the_town_has_oncoming_vehicles_placed_by_the_seed():
+    """Two vehicles drive the oncoming lane (left of the centre line); the seed places them."""
+    worlds = [load_map(TOWN, seed=s) for s in (1, 1, 2)]
+    places = [[(t.x, t.y) for t in w.things if isinstance(t, Vehicle)] for w in worlds]
+    assert len(places[0]) == 2 and places[0] == places[1] != places[2]
+    centre = worlds[0].roads[0].path
+    assert all(centre.locate(p)[1] == pytest.approx(1.75, abs=0.05) for p in places[0])

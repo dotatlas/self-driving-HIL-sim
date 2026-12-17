@@ -32,3 +32,16 @@ def test_the_window_s_pacing_gives_the_same_run():
                 break
     assert paced_ending == ending
     assert (paced.car.x, paced.car.y, paced.time) == (straight.car.x, straight.car.y, straight.time)
+
+
+def test_hitting_a_vehicle_ends_the_run():
+    """A vehicle put on top of the car ends the run as "hit a vehicle"."""
+    from hilsim.drive import DRIVERS, drive_step
+    from hilsim.mapfile import load_map
+    from hilsim.path import Path as Line
+    from hilsim.things import Vehicle
+
+    world = load_map(TOWN, seed=1)
+    car = world.car
+    world.things.append(Vehicle.on_lane(Line([(car.x, car.y), (car.x + 50, car.y)]), 0.0))
+    assert drive_step(world, DRIVERS["scripted"](world)) == "hit a vehicle"

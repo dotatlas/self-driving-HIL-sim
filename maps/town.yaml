@@ -30,6 +30,9 @@ pedestrians: # on the sidewalks for now; crossing walkers come with the harder r
   - {speed: 1.2, path: [[20, -4.5], [140, -4.5]]}
   - {speed: 1.5, path: [[184.5, 40], [184.5, 150]]}
   - {speed: 1.3, path: [[175.5, 45], [175.5, 140]]}
+vehicles: # other traffic: it drives its lane at a constant speed and never reacts (for now)
+  - {road: 0, lane: oncoming, speed: 9}
+  - {road: 0, lane: oncoming, speed: 7}
 start: {x: 5, y: -1.75, heading: 0} # in the right-hand lane
 destination: {x: 181.75, y: 150}
 route: [0] # the roads to follow (their right-hand lane), cut at the destination

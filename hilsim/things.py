@@ -7,6 +7,7 @@ from hilsim.geometry import Point, rect_corners
 from hilsim.path import Path
 
 PEDESTRIAN_SIZE = 0.5  # m, a pedestrian's square footprint
+VEHICLE_LENGTH, VEHICLE_WIDTH = 4.5, 1.8  # m, the same size as our car
 
 
 @dataclass
@@ -71,4 +72,36 @@ class Pedestrian(Thing):
             self.along, self.direction = 2 * self.path.length - self.along, -1
         elif self.along <= 0.0:
             self.along, self.direction = -self.along, 1
+        self.place()
+
+
+@dataclass
+class Vehicle(Thing):
+    """Another car that drives one lane at a constant speed, and starts over at the lane's end.
+
+    shortcut: it never brakes or reacts to anything; smarter traffic is later.
+    """
+
+    path: Path
+    speed: float
+    along: float = 0.0
+
+    @classmethod
+    def on_lane(cls, path: Path, speed: float, along: float = 0.0):
+        """Return a vehicle placed a distance along its lane. The map loader calls it."""
+        vehicle = cls(0.0, 0.0, 0.0, VEHICLE_LENGTH, VEHICLE_WIDTH, path, speed, along)
+        vehicle.place()
+        return vehicle
+
+    def velocity(self) -> tuple[float, float]:
+        """Return the driving velocity: the speed along the lane."""
+        return self.speed * math.cos(self.heading), self.speed * math.sin(self.heading)
+
+    def place(self) -> None:
+        """Set the pose from how far along the lane the vehicle is."""
+        self.x, self.y, self.heading = self.path.at(self.along)
+
+    def step(self, dt: float) -> None:
+        """Drive one time step along the lane; past its end, start again at its beginning."""
+        self.along = (self.along + self.speed * dt) % self.path.length
         self.place()

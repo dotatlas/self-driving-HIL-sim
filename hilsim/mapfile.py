@@ -15,11 +15,11 @@ from hilsim.car import Car
 from hilsim.geometry import Point
 from hilsim.path import Path
 from hilsim.sensors import default_sensors
-from hilsim.things import Building, Obstacle, Pedestrian, Thing
+from hilsim.things import Building, Obstacle, Pedestrian, Thing, Vehicle
 from hilsim.world import Road, World
 
 TOP_KEYS = {"name", "roads", "sidewalk_width", "buildings", "obstacles", "pedestrians"}
-TOP_KEYS |= {"start", "destination", "route"}
+TOP_KEYS |= {"vehicles", "start", "destination", "route"}
 RECT_KEYS = {"x", "y", "length", "width", "heading"}
 MAX_CURL = 0.5  # 1/m: a 2 m radius, sharper than any road
 
@@ -55,6 +55,8 @@ def build_world(data: Any, rng: random.Random) -> World:
         things.append(Obstacle(*rect(o, f"obstacles[{i}]")))
     for i, p in enumerate(items(data, "pedestrians")):
         things.append(pedestrian(p, f"pedestrians[{i}]", rng))
+    for i, v in enumerate(items(data, "vehicles")):  # after the walkers, so they keep their places
+        things.append(vehicle(v, f"vehicles[{i}]", roads, rng))
 
     start = table(require(data, "start", "map"), "start", {"x", "y", "heading"})
     car = Car(
@@ -145,6 +147,20 @@ def pedestrian(data: Any, where: str, rng: random.Random) -> Pedestrian:
     path = Path(points(data, "path", where))
     speed = number(data, "speed", where, minimum=0.0)
     return Pedestrian.on_path(path, speed, rng.uniform(0, path.length), rng.choice((1, -1)))
+
+
+def vehicle(data: Any, where: str, roads: list[Road], rng: random.Random) -> Vehicle:
+    """Return a vehicle in a road's lane (ours or oncoming), at a random place from the seed."""
+    table(data, where, {"road", "lane", "speed"})
+    index = data.get("road", 0)
+    if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(roads):
+        raise MapError(f"{where}.road: no road {index!r}")
+    lane = data.get("lane", "oncoming")
+    if lane not in ("ours", "oncoming"):
+        raise MapError(f"{where}.lane: must be ours or oncoming, got {lane!r}")
+    path = roads[index].lane(forward=lane == "ours")
+    speed = number(data, "speed", where, minimum=0.0)
+    return Vehicle.on_lane(path, speed, rng.uniform(0, path.length))
 
 
 def table(data: Any, where: str, allowed: set[str]) -> dict:
