@@ -1,4 +1,8 @@
-"""The 2D top-down window: draws the world from above. It only reads the world, never changes it."""
+"""The 2D top-down window: draws the world from above. It only reads the world, never changes it.
+
+The map is quiet (grass, roads, buildings) so the things that matter stand out: the car,
+walkers and cones. Each sensor is a layer the owner turns on or off with a number key.
+"""
 
 import math
 import os
@@ -11,28 +15,41 @@ import pygame  # noqa: E402
 from hilsim.geometry import Point  # noqa: E402
 from hilsim.pacing import Pacer  # noqa: E402
 from hilsim.path import Path  # noqa: E402
-from hilsim.sensors import Lidar, Radar  # noqa: E402
+from hilsim.sensors import Gnss, Lidar, Radar  # noqa: E402
+from hilsim.things import Thing  # noqa: E402
 from hilsim.world import World  # noqa: E402
 
-GRASS = (214, 222, 204)
-SIDEWALK = (200, 204, 209)
+# The quiet base map.
+GRASS = (230, 234, 225)
+SIDEWALK = (206, 212, 218)
 ROAD = (73, 80, 87)
-LANE_MARK = (240, 242, 245)
-ROUTE = (64, 192, 87)
+LANE_MARK = (134, 142, 150)
+# The things that matter, loud. Each colour means one thing.
 COLORS = {
-    "building": (154, 165, 177),
-    "obstacle": (232, 89, 12),
+    "building": (173, 181, 189),
+    "obstacle": (247, 103, 7),
     "pedestrian": (28, 126, 214),
-    "car": (47, 158, 68),
+    "car": (248, 249, 250),
 }
-LIDAR_RAY = (250, 82, 82)
-RADAR_CONE = (250, 176, 5)
-DESTINATION = (224, 49, 49)
+OUTLINE = (33, 37, 41)
+RING = (248, 249, 250)  # the white ring around a walker
+# The layers: green is the plan, then one colour per sensor.
+LAYER_COLORS = {
+    "route": (64, 192, 87),
+    "lidar": (230, 73, 128),
+    "radar": (34, 184, 207),
+    "gnss": (112, 72, 232),
+}
+LAYERS = {"route": True, "lidar": True, "radar": True, "gnss": False}  # on or off at start
+GOAL = LAYER_COLORS["route"]
+RADAR_TARGET = (11, 114, 133)
+RADAR_ALPHA = 40  # of 255: the radar's wedge is faint so the road shows through
+MIN_MARK_PX = 6  # walkers and cones never shrink below this radius (at 1080p)
 SPRITE_NAMES = tuple(COLORS)
 ZOOM_LIMITS = (2.0, 40.0)  # px per m
 PANEL = (25, 28, 33, 215)  # dark, slightly see-through
 TEXT = (233, 236, 239)
-MUTED = (154, 160, 166)
+MUTED = (134, 142, 150)
 MPH_PER_MPS = 2.23694
 BASE_FONT_PX = 18  # at 1080p; the window scales it with its height
 # How to show a sensor value by its name: (unit, multiplier). Unknown names show bare.
@@ -98,50 +115,57 @@ def draw_world(
     world: World,
     camera: Camera,
     sprites: dict[str, pygame.Surface],
-    show_lidar: bool = True,
+    layers: dict[str, bool] = LAYERS,
+    font: pygame.font.Font | None = None,
 ) -> None:
-    """Draw the map, the things, the car and the sensor overlays. It reads the world only."""
+    """Draw the map, the things, the car and the layers that are on. It reads the world only.
+
+    With a font it also writes the labels ("goal", the radar's reading); tests may leave it out.
+    """
+    px = surface.get_height() / 1080  # pixel sizes below are for 1080p and scale with this
     surface.fill(GRASS)
     for road in world.roads:
         draw_band(surface, camera, road.path, road.width + 2 * world.sidewalk_width, SIDEWALK)
     for road in world.roads:
         draw_band(surface, camera, road.path, road.width, ROAD)
-        draw_dashes(surface, camera, road.path)
-    route = [camera.to_screen(p) for p in world.route.points]
-    pygame.draw.lines(surface, ROUTE, False, route, max(1, round(camera.zoom * 0.15)))
+        draw_dashes(surface, camera, road.path, max(1, round(px)))
+    if layers.get("route"):
+        route = [camera.to_screen(p) for p in world.route.points]
+        width = max(round(3 * px), round(0.6 * camera.zoom))
+        pygame.draw.lines(surface, LAYER_COLORS["route"], False, route, width)
     for thing in world.things:
-        kind = type(thing).__name__.lower()
-        draw_box(surface, camera, thing.corners(), thing.heading, kind, sprites)
-    car = world.car
-    draw_box(surface, camera, car.corners(), car.heading, "car", sprites)
-    nose = (car.x + math.cos(car.heading) * 2.0, car.y + math.sin(car.heading) * 2.0)
-    centre = camera.to_screen((car.x, car.y))
-    pygame.draw.line(surface, LANE_MARK, centre, camera.to_screen(nose), 2)
-    for sensor in car.sensors:
-        if isinstance(sensor, Lidar) and show_lidar and sensor.reading:
-            draw_lidar(surface, camera, world, sensor)
-        if isinstance(sensor, Radar) and sensor.reading:
-            draw_radar(surface, camera, world, sensor)
-    radius = max(3, round(4.0 * camera.zoom))
-    pygame.draw.circle(surface, DESTINATION, camera.to_screen(world.destination), radius, 2)
+        draw_thing(surface, camera, thing, sprites, px)
+    draw_car(surface, camera, world, sprites, px)
+    for sensor in world.car.sensors:
+        draw = SENSOR_LAYERS.get(type(sensor))
+        if draw and layers.get(sensor.name) and sensor.reading:
+            draw(surface, camera, world, sensor, px, font)
+    draw_goal(surface, camera, world.destination, px, font)
+
+
+def offset_line(points: list[Point], offset: float) -> list[Point]:
+    """Return the points moved sideways by offset metres (left is positive): a road's edge."""
+    moved = []
+    for i, (x, y) in enumerate(points):
+        (ax, ay), (bx, by) = points[max(i - 1, 0)], points[min(i + 1, len(points) - 1)]
+        heading = math.atan2(by - ay, bx - ax)  # the direction through this point
+        moved.append((x - math.sin(heading) * offset, y + math.cos(heading) * offset))
+    return moved
 
 
 def draw_band(surface, camera: Camera, path: Path, width_m: float, color) -> None:
-    """Draw a thick polyline with round joins: a road or its sidewalks."""
-    width = max(1, round(width_m * camera.zoom))
-    points = [camera.to_screen(p) for p in path.points]
-    for a, b in zip(points, points[1:], strict=False):
-        pygame.draw.line(surface, color, a, b, width)
-    for p in points:
-        pygame.draw.circle(surface, color, p, width // 2)
+    """Draw a road or its sidewalks as one filled shape between its left and right edges."""
+    left = offset_line(path.points, width_m / 2)
+    right = offset_line(path.points, -width_m / 2)
+    pygame.draw.polygon(surface, color, [camera.to_screen(p) for p in left + right[::-1]])
 
 
-def draw_dashes(surface, camera: Camera, path: Path, dash_m: float = 3.0) -> None:
+def draw_dashes(surface, camera: Camera, path: Path, width: int, dash_m: float = 3.0) -> None:
     """Draw the dashed centre line: 3 m painted, 3 m gap."""
     along = 0.0
     while along < path.length:
         a, b = path.at(along)[:2], path.at(min(along + dash_m, path.length))[:2]
-        pygame.draw.line(surface, LANE_MARK, camera.to_screen(a), camera.to_screen(b), 1)
+        pygame.draw.line(surface, LANE_MARK, camera.to_screen(a), camera.to_screen(b), width)
         along += 2 * dash_m
 
 
@@ -161,29 +185,142 @@ def draw_box(surface, camera: Camera, corners: list[Point], heading: float, kind
     surface.blit(turned, turned.get_rect(center=centre))
 
 
-def draw_lidar(surface, camera: Camera, world: World, lidar: Lidar) -> None:
-    """Draw each lidar beam from the sensor to what it hit; beams that hit nothing are skipped."""
+def draw_thing(surface, camera: Camera, thing: Thing, sprites, px: float) -> None:
+    """Draw a building as its footprint, a walker as a ringed dot, an obstacle as a cone.
+
+    Walkers and cones keep a minimum size, so they stay visible when zoomed out.
+    shortcut: every obstacle is drawn as a cone; draw footprints when maps get big obstacles.
+    """
+    kind = type(thing).__name__.lower()
+    if kind == "building" or kind in sprites:
+        draw_box(surface, camera, thing.corners(), thing.heading, kind, sprites)
+        return
+    x, y = camera.to_screen((thing.x, thing.y))
+    size = max(MIN_MARK_PX * px, max(thing.length, thing.width) / 2 * camera.zoom)
+    if kind == "pedestrian":
+        pygame.draw.circle(surface, RING, (x, y), size + max(1, round(2 * px)))
+        pygame.draw.circle(surface, COLORS["pedestrian"], (x, y), size)
+        return
+    cone = [(x, y - size), (x - size, y + 0.8 * size), (x + size, y + 0.8 * size)]
+    pygame.draw.polygon(surface, COLORS["obstacle"], cone)
+    pygame.draw.polygon(surface, OUTLINE, cone, 1)
+
+
+def draw_car(surface, camera: Camera, world: World, sprites, px: float) -> None:
+    """Draw the car white with a dark outline and a line from its centre to its front bumper."""
+    car = world.car
+    draw_box(surface, camera, car.corners(), car.heading, "car", sprites)
+    if "car" in sprites:
+        return
+    width = max(1, round(2 * px))
+    pygame.draw.polygon(surface, OUTLINE, [camera.to_screen(c) for c in car.corners()], width)
+    half = car.params.length / 2
+    nose = (car.x + math.cos(car.heading) * half, car.y + math.sin(car.heading) * half)
+    pygame.draw.line(
+        surface, OUTLINE, camera.to_screen((car.x, car.y)), camera.to_screen(nose), width
+    )
+
+
+def draw_lidar(surface, camera: Camera, world: World, lidar: Lidar, px: float, font) -> None:
+    """Draw a dot where each lidar beam hit something; beams that hit nothing draw nothing."""
     x, y, heading = lidar.mount_pose(world.car)
     distances = lidar.reading["distances"]
     for i, distance in enumerate(distances):
         if distance >= lidar.max_range:
             continue
         angle = heading + 2 * math.pi * i / len(distances)
-        end = (x + math.cos(angle) * distance, y + math.sin(angle) * distance)
-        pygame.draw.line(surface, LIDAR_RAY, camera.to_screen((x, y)), camera.to_screen(end), 1)
+        hit = (x + math.cos(angle) * distance, y + math.sin(angle) * distance)
+        pygame.draw.circle(
+            surface, LAYER_COLORS["lidar"], camera.to_screen(hit), max(2, round(3 * px))
+        )
 
 
-def draw_radar(surface, camera: Camera, world: World, radar: Radar) -> None:
-    """Draw the radar's field of view out to its target (or 30 m), and mark the target."""
+def draw_radar(surface, camera: Camera, world: World, radar: Radar, px: float, font) -> None:
+    """Draw the radar's field of view as a faint wedge out to its target, and label the target."""
     x, y, heading = radar.mount_pose(world.car)
-    reach = radar.reading["distance"] if radar.reading["detected"] else 30.0
-    for side in (-1, 1):
-        angle = heading + side * radar.fov
-        end = (x + math.cos(angle) * reach, y + math.sin(angle) * reach)
-        pygame.draw.line(surface, RADAR_CONE, camera.to_screen((x, y)), camera.to_screen(end), 1)
-    if radar.reading["detected"]:
-        target = (x + math.cos(heading) * reach, y + math.sin(heading) * reach)
-        pygame.draw.circle(surface, RADAR_CONE, camera.to_screen(target), 4)
+    detected = radar.reading["detected"]
+    reach = radar.reading["distance"] if detected else radar.max_range
+    far = [
+        camera.to_screen(
+            (
+                x + math.cos(heading + side * radar.fov) * reach,
+                y + math.sin(heading + side * radar.fov) * reach,
+            )
+        )
+        for side in (-1, 1)
+    ]
+    wedge = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+    pygame.draw.polygon(
+        wedge, (*LAYER_COLORS["radar"], RADAR_ALPHA), [camera.to_screen((x, y)), *far]
+    )
+    surface.blit(wedge, (0, 0))
+    if not detected:
+        return
+    pygame.draw.line(surface, RADAR_TARGET, far[0], far[1], max(2, round(3 * px)))
+    if font:
+        closing = radar.reading["closing_speed"]
+        label(surface, font, f"radar {reach:.0f} m, closing {closing:.1f} m/s", far[0])
+
+
+def draw_gnss(surface, camera: Camera, world: World, gnss: Gnss, px: float, font) -> None:
+    """Draw the GNSS fix as a dot with a ring one noise width (1 sigma) around it."""
+    fix = camera.to_screen((gnss.reading["x"], gnss.reading["y"]))
+    color = LAYER_COLORS["gnss"]
+    pygame.draw.circle(
+        surface, color, fix, max(4 * px, gnss.noise * camera.zoom), max(1, round(2 * px))
+    )
+    pygame.draw.circle(surface, color, fix, max(2, round(3 * px)))
+
+
+SENSOR_LAYERS = {Lidar: draw_lidar, Radar: draw_radar, Gnss: draw_gnss}  # a sensor drawn on the map
+
+
+def draw_goal(surface, camera: Camera, goal: Point, px: float, font) -> None:
+    """Draw the destination as a green ring with a dot and the word "goal"."""
+    centre = camera.to_screen(goal)
+    radius = max(10 * px, 3.0 * camera.zoom)
+    pygame.draw.circle(surface, GOAL, centre, radius, max(2, round(3 * px)))
+    pygame.draw.circle(surface, GOAL, centre, max(2, round(3 * px)))
+    if font:
+        label(surface, font, "goal", (centre[0] + radius, centre[1] - radius))
+
+
+def label(surface, font, text: str, at: tuple[int, int]) -> None:
+    """Write a short label on a dark backing, its top left corner at a pixel."""
+    rendered = font.render(f" {text} ", True, TEXT, PANEL[:3])
+    surface.blit(rendered, at)
+
+
+def layer_lines(layers: dict[str, bool]) -> list[tuple[str, str, str]]:
+    """Return (key, name, state) for each layer, numbered from 1 in order. The legend shows them."""
+    return [(str(i), name, "ON" if on else "off") for i, (name, on) in enumerate(layers.items(), 1)]
+
+
+def draw_legend(surface, font, layers: dict[str, bool], bottom_right: tuple[int, int]) -> None:
+    """Draw the layers legend; an off row is muted, with a hollow swatch and "off" in lowercase."""
+    line = font.get_linesize()
+    rows = layer_lines(layers)
+    width, height = 11 * line, line * (len(rows) + 2)
+    left, top = bottom_right[0] - width, bottom_right[1] - height
+    panel = pygame.Surface((width, height), pygame.SRCALPHA)
+    panel.fill(PANEL)
+    surface.blit(panel, (left, top))
+    pad = line // 2
+    surface.blit(font.render("LAYERS (press 1-4)", True, MUTED), (left + pad, top + pad))
+    for i, (key, name, state) in enumerate(rows):
+        y = top + pad + (i + 1) * line
+        color = TEXT if state == "ON" else MUTED
+        surface.blit(font.render(key, True, MUTED), (left + pad, y))
+        swatch = pygame.Rect(left + pad + line, y + line // 4, line // 2, line // 2)
+        pygame.draw.rect(
+            surface,
+            LAYER_COLORS.get(name, MUTED) if state == "ON" else MUTED,
+            swatch,
+            0 if state == "ON" else 1,
+        )
+        surface.blit(font.render(name, True, color), (left + pad + 2 * line, y))
+        shown = font.render(state, True, color)
+        surface.blit(shown, (left + width - pad - shown.get_width(), y))
 
 
 @dataclass

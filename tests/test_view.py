@@ -4,6 +4,7 @@ import os
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 
+import math  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import pygame  # noqa: E402
@@ -14,16 +15,23 @@ from hilsim.mapfile import load_map  # noqa: E402
 from hilsim.pacing import Pacer  # noqa: E402
 from hilsim.view import (  # noqa: E402
     COLORS,
+    GRASS,
+    LAYER_COLORS,
+    LAYERS,
+    ROAD,
+    SIDEWALK,
     Camera,
     RunInfo,
     draw_panels,
     draw_world,
+    layer_lines,
     load_sprites,
     make_font,
     stat_lines,
 )
 
 TOWN = Path(__file__).resolve().parent.parent / "maps" / "town.yaml"
+NO_LAYERS = dict.fromkeys(LAYERS, False)
 
 
 @pytest.fixture
@@ -65,7 +73,7 @@ def test_without_sprites_the_car_is_a_plain_shape(world):
     surface = pygame.Surface((800, 600))
     camera = Camera(800, 600)
     camera.update(world)
-    draw_world(surface, world, camera, {}, show_lidar=False)
+    draw_world(surface, world, camera, {}, NO_LAYERS)
     beside_nose = (400 - 12, 300)  # behind the centre, clear of the heading line
     assert surface.get_at(beside_nose)[:3] == COLORS["car"]
 
@@ -80,7 +88,7 @@ def test_a_sprite_replaces_the_plain_shape(world, tmp_path):
     surface = pygame.Surface((800, 600))
     camera = Camera(800, 600)
     camera.update(world)
-    draw_world(surface, world, camera, sprites, show_lidar=False)
+    draw_world(surface, world, camera, sprites, NO_LAYERS)
     red, green, blue = surface.get_at((400 - 12, 300))[:3]
     assert red > 240 and green < 10 and blue > 240  # smooth scaling blends a little
 
@@ -153,3 +161,49 @@ def test_settings_arrows_go_both_ways_and_stop_at_the_ends():
     assert not window.can_change("seed", -1)
     assert not window.can_change("map", -1)  # the first map: nothing before it
     window.draw_settings()
+
+
+def count(surface, color) -> int:
+    """Return how many pixels of a surface are exactly one colour."""
+    return pygame.mask.from_threshold(surface, color, (1, 1, 1, 255)).count()
+
+
+def test_the_curve_is_drawn_smooth_out_to_the_sidewalk_edge(world):
+    """Halfway round the 30 m bend: road on the centre line, sidewalk, then grass just past it."""
+    surface = pygame.Surface((1000, 1000))
+    camera = Camera(1000, 1000, zoom=10, center=(170, 10), follow=False)
+    draw_world(surface, world, camera, {}, NO_LAYERS)
+
+    def at_radius(r: float):
+        """Return the colour at radius r from the bend's centre (150, 30), 45 degrees round."""
+        a = -math.pi / 4
+        return surface.get_at(camera.to_screen((150 + r * math.cos(a), 30 + r * math.sin(a))))[:3]
+
+    assert at_radius(28) == ROAD and at_radius(34.5) == SIDEWALK and at_radius(36.5) == GRASS
+
+
+@pytest.mark.parametrize("layer", ["lidar", "radar", "route", "gnss"])
+def test_each_layer_draws_only_when_it_is_on(world, layer):
+    """Turning one layer on changes the picture; with every layer off, no lidar dot shows."""
+    camera = Camera(1920, 1080)
+    camera.update(world)
+    off, on = pygame.Surface((1920, 1080)), pygame.Surface((1920, 1080))
+    draw_world(off, world, camera, {}, NO_LAYERS)
+    draw_world(on, world, camera, {}, {**NO_LAYERS, layer: True})
+    assert pygame.image.tobytes(off, "RGB") != pygame.image.tobytes(on, "RGB")
+    assert count(off, LAYER_COLORS["lidar"]) == 0
+
+
+def test_walkers_stay_visible_when_zoomed_out(world):
+    """At the widest zoom a walker is still a dot several pixels across, not a speck."""
+    surface = pygame.Surface((1920, 1080))
+    camera = Camera(1920, 1080, zoom=2)
+    camera.update(world)
+    draw_world(surface, world, camera, {}, NO_LAYERS)
+    assert count(surface, COLORS["pedestrian"]) >= 4 * 50  # 4 walkers, each well over 50 px
+
+
+def test_the_legend_says_on_or_off_in_words():
+    """Each layer row names its key and its state in text, not only in colour."""
+    rows = layer_lines({"route": True, "lidar": False})
+    assert rows == [("1", "route", "ON"), ("2", "lidar", "off")]

@@ -13,11 +13,13 @@ from hilsim.drive import DRIVERS, drive_step  # noqa: E402
 from hilsim.mapfile import load_map  # noqa: E402
 from hilsim.pacing import SPEEDS, Pacer  # noqa: E402
 from hilsim.view import (  # noqa: E402
+    LAYERS,
     MUTED,
     PANEL,
     TEXT,
     Camera,
     RunInfo,
+    draw_legend,
     draw_panels,
     draw_world,
     load_sprites,
@@ -31,7 +33,7 @@ FPS = 60
 DIM = (80, 86, 94)  # an arrow with no more options past it
 SETTINGS = ("map", "driver", "seed", "speed", "start")
 KEYS_HELP = (
-    "Space pause · +/- speed · F view · wheel zoom · L lidar · R restart · N next seed"
+    "Space pause · +/- speed · F view · wheel zoom · 1-4 layers · R restart · N next seed"
     " · Esc settings · Q quit"
 )
 
@@ -57,7 +59,7 @@ class Window:
         self.info = RunInfo(number=0)
         self.selected = len(SETTINGS) - 1  # start on "start"
         self.in_settings = True
-        self.show_lidar = True
+        self.layers = dict(LAYERS)
         self.world = None
 
     def run(self) -> int:
@@ -204,7 +206,8 @@ class Window:
         self.world = load_map(self.maps[self.map_index], self.seed)
         self.world.sense()
         self.driver = DRIVERS[self.driver_name](self.world)
-        self.camera = Camera(self.screen.get_width(), self.screen.get_height())
+        width, height = self.screen.get_size()
+        self.camera = Camera(width, height, zoom=8.0 * height / 1080)  # same view at 1080p and 4K
         self.in_settings = False
 
     def run_event(self, event) -> None:
@@ -222,8 +225,9 @@ class Window:
             self.pacer.slower()
         elif key == pygame.K_f:
             self.camera.follow = not self.camera.follow
-        elif key == pygame.K_l:
-            self.show_lidar = not self.show_lidar
+        elif pygame.K_1 <= key < pygame.K_1 + len(self.layers):
+            name = list(self.layers)[key - pygame.K_1]
+            self.layers[name] = not self.layers[name]
         elif key == pygame.K_r:
             self.start_run()
         elif key == pygame.K_n:
@@ -245,12 +249,13 @@ class Window:
         """Draw the world, the panels, the ending banner, the keys and the fps counter."""
         self.camera.width, self.camera.height = self.screen.get_size()
         self.camera.update(self.world)
-        draw_world(self.screen, self.world, self.camera, self.sprites, self.show_lidar)
+        draw_world(self.screen, self.world, self.camera, self.sprites, self.layers, self.font)
         draw_panels(self.screen, self.world, self.info, self.pacer, self.font)
         line = self.font.get_linesize()
         width, height = self.screen.get_size()
         help_text = self.font.render(KEYS_HELP, True, TEXT, PANEL[:3])
         self.screen.blit(help_text, (line // 2, height - line - line // 2))
+        draw_legend(self.screen, self.font, self.layers, (width - line // 2, height - 2 * line))
         fps = self.font.render(f"{self.clock.get_fps():3.0f} fps", True, TEXT, PANEL[:3])
         self.screen.blit(fps, (width - fps.get_width() - line // 2, height - line - line // 2))
         if self.info.ending:
