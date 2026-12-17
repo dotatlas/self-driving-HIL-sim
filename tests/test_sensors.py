@@ -118,3 +118,23 @@ def test_wheel_speeds_straight_and_turning():
     world.step(Controls(gas=0.5, steering=0.3), DT)
     wheels = world.sense()["wheels"]
     assert wheels["rear_right"] > wheels["rear_left"] + 0.5
+
+
+def test_radar_sees_the_edge_of_a_thing_whose_centre_is_out_of_view():
+    """A wide box whose centre is 14 degrees off but whose near corner is 8 degrees off is seen."""
+    box = Obstacle(
+        23, 5, 0, 2, 4
+    )  # spans y 3 to 7: the corner (22, 3) is inside the 10 degree cone
+    radar_sensor = Radar()
+    radar = make_world([box], sensors=[radar_sensor]).sense()["radar"]
+    assert radar["detected"] == 1
+    assert radar["distance"] == pytest.approx(math.hypot(22 - 2.25, 3), abs=1.0)
+
+
+def test_the_radar_fan_stops_at_what_each_ray_hits():
+    """The window draws the fan: each ray's distance, max range where nothing is hit."""
+    radar_sensor = Radar()
+    make_world([Obstacle(20, 0, 0, 2, 2)], sensors=[radar_sensor]).sense()
+    middle = len(radar_sensor.fan) // 2
+    assert radar_sensor.fan[middle] == pytest.approx(20 - 1 - 2.25, abs=0.01)
+    assert radar_sensor.fan[0] == radar_sensor.max_range

@@ -262,32 +262,29 @@ def draw_lidar(surface, camera: Camera, world: World, lidar: Lidar, px: float, f
 
 
 def draw_radar(surface, camera: Camera, world: World, radar: Radar, px: float, font) -> None:
-    """Draw the radar's field of view as a faint wedge out to its target, and label the target."""
+    """Draw the radar's fan as a faint shape that stops where each ray hits, and mark the target."""
     x, y, heading = radar.mount_pose(world.car)
-    detected = radar.reading["detected"]
-    reach = radar.reading["distance"] if detected else radar.max_range
-    far = [
-        camera.to_screen(
-            (
-                x + math.cos(heading + side * radar.fov) * reach,
-                y + math.sin(heading + side * radar.fov) * reach,
-            )
+    ends = []
+    for i, distance in enumerate(radar.fan):
+        bearing = heading + radar.fov * (2 * i / (len(radar.fan) - 1) - 1)
+        ends.append(
+            camera.to_screen((x + math.cos(bearing) * distance, y + math.sin(bearing) * distance))
         )
-        for side in (-1, 1)
-    ]
+    if len(ends) < 2:
+        return
     wedge = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
     pygame.draw.polygon(
-        wedge, (*LAYER_COLORS["radar"], RADAR_ALPHA), [camera.to_screen((x, y)), *far]
+        wedge, (*LAYER_COLORS["radar"], RADAR_ALPHA), [camera.to_screen((x, y)), *ends]
     )
     surface.blit(wedge, (0, 0))
-    if not detected:
+    if not radar.reading["detected"]:
         return
-    pygame.draw.line(surface, RADAR_TARGET, far[0], far[1], max(2, round(3 * px)))
+    target = ends[radar.fan.index(min(radar.fan))]  # where the nearest ray hit
+    pygame.draw.circle(surface, RADAR_TARGET, target, max(5, round(7 * px)), max(2, round(3 * px)))
     if font:
-        closing = radar.reading["closing_speed"]
-        label(
-            surface, font, f"radar {reach:.0f} m, closing {closing:.1f} m/s", far[0], camera.width
-        )
+        reading = radar.reading
+        text = f"radar {reading['distance']:.0f} m, closing {reading['closing_speed']:.1f} m/s"
+        label(surface, font, text, (target[0] + round(10 * px), target[1]), camera.width)
 
 
 def draw_gnss(surface, camera: Camera, world: World, gnss: Gnss, px: float, font) -> None:

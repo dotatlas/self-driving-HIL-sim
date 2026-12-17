@@ -105,7 +105,9 @@ class Lidar(Sensor):
 class Radar(Sensor):
     """A front radar: the distance and closing speed of the nearest thing in its field of view.
 
-    shortcut: a thing counts when its centre is in view, and nothing hides it; fine for one lane.
+    It casts a fan of rays across its field of view, so any part of a thing inside the cone is
+    seen, and a near thing hides a far one. shortcut: one target (the nearest); real radars
+    report many targets and a tracker picks the one in the car's path (A4, Part B).
     """
 
     name: str = "radar"
@@ -113,23 +115,24 @@ class Radar(Sensor):
     forward: float = 2.25  # front bumper
     fov: float = math.radians(10)  # half-width of the field of view
     max_range: float = 120.0
+    rays: int = 21  # one every degree across the 20 degree cone
     distance_noise: float = 0.1  # m
     speed_noise: float = 0.1  # m/s
+    fan: list[float] = field(
+        default_factory=list, repr=False
+    )  # each ray's distance, for the window
 
     def measure(self, world: World) -> Reading:
         """Return detected (0 or 1), distance and closing_speed (> 0 when the gap shrinks)."""
         x, y, heading = self.mount_pose(world.car)
-        nearest = None
-        for thing in world.things:
-            bearing = math.atan2(thing.y - y, thing.x - x)
-            off = math.atan2(math.sin(bearing - heading), math.cos(bearing - heading))
-            if abs(off) > self.fov:
-                continue
-            corners = thing.corners()
-            edges = [(corners[i], corners[(i + 1) % 4], thing) for i in range(4)]
+        edges = edges_in_range(world, (x, y), self.max_range)
+        self.fan, nearest = [], None
+        for i in range(self.rays):
+            bearing = heading + self.fov * (2 * i / (self.rays - 1) - 1)
             distance, hit = cast((x, y), bearing, edges, self.max_range)
+            self.fan.append(distance)
             if hit is not None and (nearest is None or distance < nearest[0]):
-                nearest = (distance, thing, bearing)
+                nearest = (distance, hit, bearing)
         if nearest is None:
             return {"detected": 0.0, "distance": self.max_range, "closing_speed": 0.0}
         distance, thing, bearing = nearest
