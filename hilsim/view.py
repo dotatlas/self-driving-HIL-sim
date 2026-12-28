@@ -289,7 +289,11 @@ def draw_path(surface, camera: Camera, car: Car, plan: Plan, px: float) -> None:
     front = car.params.length / 2
     points = [(car.x + c * front, car.y + s * front)]
     for ahead, left, _ in plan:
+        if ahead < front:
+            continue  # beside or under the car: a line back to it would look like a sharp turn
         points.append((car.x + c * ahead - s * left, car.y + s * ahead + c * left))
+    if len(points) < 2:
+        return
     shown = [camera.to_screen(p) for p in points]
     for color, extra in ((OUTLINE, 2 * px), (LAYER_COLORS["path"], 0)):  # dark edge, then colour
         pygame.draw.lines(surface, color, False, shown, round(3 * px + 2 * extra))

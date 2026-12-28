@@ -275,14 +275,15 @@ def test_the_driver_s_plan_and_estimate_draw_with_their_layer(layer):
 
 
 def test_the_path_goes_from_the_car_the_way_the_plan_says(world):
-    """A plan straight to the left of a car facing east is drawn upward from the car."""
+    """A plan to the front left of a car facing east is drawn up and to the right of it."""
     world.car.heading = 0.0
     camera, surface = Camera(800, 600), pygame.Surface((800, 600))
     camera.update(world)
-    draw_path(surface, camera, world.car, [(0.0, 5.0, 2.0), (0.0, 10.0, 2.0)], 1.0)
+    draw_path(surface, camera, world.car, [(1.0, 0.5, 2.0), (5.0, 5.0, 2.0), (5.0, 10.0, 2.0)], 1.0)
     x, y = camera.to_screen((world.car.x, world.car.y))
-    assert surface.get_at((x, y - round(7 * camera.zoom)))[:3] == LAYER_COLORS["path"]
-    assert surface.get_at((x, y + round(7 * camera.zoom)))[:3] != LAYER_COLORS["path"]
+    x, up = x + round(5 * camera.zoom), round(7 * camera.zoom)
+    assert surface.get_at((x, y - up))[:3] == LAYER_COLORS["path"]
+    assert surface.get_at((x, y + up))[:3] != LAYER_COLORS["path"]
 
 
 def test_the_end_card_says_where_the_points_came_from(world):
