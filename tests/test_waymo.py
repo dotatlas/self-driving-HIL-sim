@@ -10,7 +10,7 @@ pytest.importorskip("google.protobuf", reason="needs uv sync --group waymo")
 from hilsim.drive import DRIVERS, drive_headless  # noqa: E402
 from hilsim.mapfile import load_map  # noqa: E402
 from hilsim.path import Path  # noqa: E402
-from hilsim.waymo import import_all, read_records, scene_map, simplify  # noqa: E402
+from hilsim.waymo import import_all, new_files, read_records, scene_map, simplify  # noqa: E402
 from hilsim.waymo_scenario_pb2 import Scenario, Track  # noqa: E402
 
 STEPS, NOW = 91, 10  # a real scene: 9 s at 10 Hz, "now" 1 s in
@@ -162,6 +162,17 @@ def test_import_all_writes_maps_the_simulator_drives(tmp_path):
     assert world.name.startswith("waymo validation-00003-000")
     assert math.isclose(world.cruise_speed, 6.0)
     assert drive_headless(world, DRIVERS["scripted"](world)) == "arrived"
+
+
+def test_an_import_can_be_stopped(tmp_path):
+    """When progress returns False, the files not started yet are left for the next import."""
+    data, out = tmp_path / "data", tmp_path / "maps"
+    data.mkdir()
+    for n in range(40):
+        write_file(data / f"validation.tfrecord-{n:05d}-of-00150", [make_scenario()])
+    import_all(data, out, lambda done, total: False)
+    assert len(new_files(data, out)) > 0
+    assert import_all(data, out)["imported"] > 0 and new_files(data, out) == []
 
 
 def test_a_second_import_adds_only_new_files_and_a_bad_file_does_not_stop_it(tmp_path):

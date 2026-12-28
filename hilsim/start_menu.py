@@ -59,7 +59,7 @@ class Menu:
         self.typed: str | None = None  # the number box while typing; None shows the number in use
         self.focus = "start"  # the row the keyboard is on
         self.importing: tuple[int, int] | None = None  # (files done, files to do)
-        self.problem = ""  # why the last map could not be loaded, until the next key or click
+        self.problem = ""  # what went wrong last, until the next key or click
         self.fonts: dict[tuple[int, int], pygame.font.Font] = {}
         self.refresh()
         map_file = map_file.resolve()
@@ -183,18 +183,21 @@ class Menu:
         """Turn the new Waymo files into scenes, drawing the progress."""
         import hilsim.waymo as waymo  # looked up here so a test can swap import_all
 
-        def progress(done: int, total: int) -> None:
-            """Redraw the menu with the progress, and keep the window answering."""
+        def progress(done: int, total: int) -> bool:
+            """Redraw the menu with the progress. Return False once the window is being closed."""
             self.importing = (done, total)
             self.draw()
             pygame.display.flip()
-            pygame.event.pump()
+            return not pygame.event.peek(pygame.QUIT)  # it stays there for the window's own loop
 
         try:
-            waymo.import_all(self.data_dir, self.scene_dir, progress)
+            results = waymo.import_all(self.data_dir, self.scene_dir, progress)
         finally:
             self.importing = None
             self.refresh()
+        failed = [reason for reason in results if ".tfrecord" in reason]  # not a skipped scene
+        if failed:
+            self.problem = f"Failed ({len(failed)}): {failed[0]}"
 
     # --- keys and clicks ---
 

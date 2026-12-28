@@ -214,7 +214,8 @@ def import_all(data: Path, out: Path, progress: Callable | None = None) -> Count
     """Import every Waymo file in data that has no maps in out yet, several files at once.
 
     progress(files done, files to do) is called about 10 times a second, so the window stays
-    alive. A file that cannot be read is counted with its error, and the others go on.
+    alive; when it returns False, only the files being read now are finished.
+    A file that cannot be read is counted with its error, and the others go on.
     To import everything again, delete the waymo-*.yaml maps first.
     """
     new = new_files(data, out)
@@ -227,6 +228,7 @@ def import_all(data: Path, out: Path, progress: Callable | None = None) -> Count
             for job in finished:
                 error = job.exception()
                 results += Counter([f"{jobs[job].name}: {error}"]) if error else job.result()
-            if progress:
-                progress(len(new) - len(waiting), len(new))
+            if progress and progress(len(new) - len(waiting), len(new)) is False:
+                pool.shutdown(cancel_futures=True)
+                break
     return results

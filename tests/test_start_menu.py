@@ -119,13 +119,39 @@ def test_import_says_what_is_missing_then_adds_the_scenes(tmp_path, monkeypatch)
     monkeypatch.setattr(hilsim.start_menu, "waymo_ready", lambda: True)
 
     def fake_import(data, out, progress):
-        progress(1, 2)
+        assert progress(1, 2)
         assert menu.import_text() == "Importing 1 / 2"
         write_scenes(out, 3)
+        return {"imported": 3, "the Waymo car barely moves": 1}
 
     monkeypatch.setattr(hilsim.waymo, "import_all", fake_import)
     click(menu, "import")
     assert menu.options("place")[1] == ("Waymo", True) and len(menu.scenes) == 3
+    assert menu.problem == ""
+
+
+def test_an_import_names_the_files_that_failed(tmp_path, monkeypatch):
+    """A damaged file is named with what is wrong, so the button that still says Import is clear."""
+    menu = open_window(tmp_path, files=2).menu
+    failed = {f"training.tfrecord-0000{n}-of-01000: cut short": 1 for n in range(2)}
+    monkeypatch.setattr(hilsim.waymo, "import_all", lambda *_: {"imported": 9, **failed})
+    click(menu, "import")
+    assert menu.problem == "Failed (2): training.tfrecord-00000-of-01000: cut short"
+
+
+def test_closing_the_window_stops_an_import(tmp_path, monkeypatch):
+    """The import is told to stop, and the window's own loop still gets the close event."""
+    menu, answers = open_window(tmp_path, files=2).menu, []
+
+    def fake_import(data, out, progress):
+        answers.append(progress(0, 2))
+        pygame.event.post(pygame.event.Event(pygame.QUIT))
+        answers.append(progress(1, 2))
+        return {}
+
+    monkeypatch.setattr(hilsim.waymo, "import_all", fake_import)
+    click(menu, "import")
+    assert answers == [True, False] and pygame.event.get(pygame.QUIT)
 
 
 def test_a_scene_given_on_the_command_line_is_chosen(tmp_path):
