@@ -2,11 +2,15 @@
 
 import sys
 from pathlib import Path
+from xml.etree import ElementTree
+
+import draw_run
 
 from hilsim.__main__ import main
 from hilsim.drive import DRIVERS, drive_headless, drive_step
 from hilsim.mapfile import load_map
 from hilsim.pacing import Pacer
+from hilsim.things import Replay
 
 TOWN = Path(__file__).resolve().parent.parent / "maps" / "town.yaml"
 
@@ -52,3 +56,15 @@ def test_hitting_a_vehicle_ends_the_run():
     car = world.car
     world.things.append(Vehicle.on_lane(Line([(car.x, car.y), (car.x + 50, car.y)]), 0.0))
     assert drive_step(world, DRIVERS["scripted"](world)) == "hit a vehicle"
+
+
+def test_the_picture_of_a_run_shows_traffic_by_its_colour():
+    """Every kind of thing has its own colour, absent ones are left out, and the SVG is valid."""
+    world = load_map(TOWN, seed=1)
+    world.name = "A & B <town>"
+    world.things.append(Replay.from_states("cyclist", 1.8, 0.6, [[20, 0, 0, 0, 0]] * 2))
+    world.things.append(Replay.from_states("vehicle", 4.5, 1.8, [None, None]))
+    picture = draw_run.draw(world, [(5, 0), (6, 0)], "arrived")
+    fills = [part.get("fill") for part in ElementTree.fromstring(picture)]
+    assert fills.count(draw_run.COLORS["cyclist"]) == 1
+    assert fills.count(draw_run.COLORS["vehicle"]) == 2  # the town's own two

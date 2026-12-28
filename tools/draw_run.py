@@ -1,10 +1,11 @@
 """Drive the scripted driver through a map and draw the map and the car's path as an SVG picture.
 
-A quick visual check of the simulator until the window exists (A3). Usage:
+The whole run in one picture, which the window cannot show. Usage:
     uv run python tools/draw_run.py [map.yaml] [--seed N] [--out runs/run.svg]
 """
 
 import argparse
+import html
 import sys
 from pathlib import Path
 
@@ -13,11 +14,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run from tool
 from hilsim.drive import DRIVERS, drive_step  # noqa: E402
 from hilsim.geometry import Point  # noqa: E402
 from hilsim.mapfile import load_map  # noqa: E402
-from hilsim.things import Building, Obstacle, Pedestrian  # noqa: E402
+from hilsim.things import Pedestrian, kind_of  # noqa: E402
 
 SCALE = 4  # pixels per metre
 MARGIN = 20  # m around the map
-COLORS = {Building: "#9aa5b1", Obstacle: "#e8590c", Pedestrian: "#1c7ed6"}
+COLORS = {"building": "#9aa5b1", "obstacle": "#e8590c", "pedestrian": "#1c7ed6"}
+COLORS |= {"vehicle": "#9c36b5", "cyclist": "#b87333"}
 
 
 def run(map_file: Path, seed: int) -> tuple:
@@ -58,9 +60,12 @@ def draw(world, trail: list[Point], ending: str) -> str:
     for road in world.roads:
         parts.append(line(road.path.points, "#d0d4d9", road.width + 2 * world.sidewalk_width))
         parts.append(line(road.path.points, "#495057", road.width))
-        parts.append(line(road.path.points, "#f8f9fa", 0.15, 'stroke-dasharray="12 12"'))
+        if not road.one_way:
+            parts.append(line(road.path.points, "#f8f9fa", 0.15, 'stroke-dasharray="12 12"'))
     for thing in world.things:
-        parts.append(box(thing.corners(), COLORS.get(type(thing), "#000")))
+        if not thing.present:
+            continue
+        parts.append(box(thing.corners(), COLORS[kind_of(thing)]))
         if isinstance(thing, Pedestrian):
             parts.append(line(thing.path.points, "#1c7ed6", 0.1, 'stroke-dasharray="4 4"'))
     parts.append(line(trail, "#2f9e44", 0.4))
@@ -72,6 +77,7 @@ def draw(world, trail: list[Point], ending: str) -> str:
 
     width, height = (right - left) * SCALE, (top - bottom) * SCALE
     label = f"{world.name}: {ending} after {world.time:.1f} s, {world.car.odometer:.0f} m driven"
+    label = html.escape(label)
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width:.0f}" height="{height:.0f}">'
         f'<rect width="100%" height="100%" fill="#f1f3f5"/>{"".join(parts)}'
