@@ -197,6 +197,12 @@ def waymo_files(data: Path) -> list[Path]:
     return sorted(p for p in data.glob("*.tfrecord*") if p.suffix != ".gstmp")
 
 
+def new_files(data: Path, out: Path) -> list[Path]:
+    """Return the Waymo files in data that have no maps in out yet."""
+    have = {p.stem.removeprefix(PREFIX).rsplit("-", 1)[0] for p in out.glob(f"{PREFIX}*.yaml")}
+    return [file for file in waymo_files(data) if shard(file) not in have]
+
+
 def import_all(data: Path, out: Path, progress: Callable | None = None) -> Counter:
     """Import every Waymo file in data that has no maps in out yet, several files at once.
 
@@ -204,8 +210,7 @@ def import_all(data: Path, out: Path, progress: Callable | None = None) -> Count
     alive. A file that cannot be read is counted with its error, and the others go on.
     To import everything again, delete the waymo-*.yaml maps first.
     """
-    have = {p.stem.removeprefix(PREFIX).rsplit("-", 1)[0] for p in out.glob(f"{PREFIX}*.yaml")}
-    new = [file for file in waymo_files(data) if shard(file) not in have]
+    new = new_files(data, out)
     results: Counter = Counter()
     with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
         jobs = {pool.submit(import_file, file, out): file for file in new}

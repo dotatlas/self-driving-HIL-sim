@@ -29,8 +29,8 @@ KEYS = (
     ("1 - 5", "turn a map layer on or off"),
     ("Tab", "every car stat and sensor value"),
     ("R, or Enter at the end", "run again"),
-    ("N", "next seed"),
-    ("Esc", "settings (stops this run)"),
+    ("N", "next Waymo scene, or new town traffic"),
+    ("Esc", "start menu (stops this run)"),
     ("Q", "quit"),
 )
 # How to show a sensor value by its name: (unit, multiplier). Unknown names show bare.
@@ -268,7 +268,7 @@ def draw_end_card(surface, font, big, world: World, ending: str, center) -> None
     """Draw how the run ended, when and how far, and what to press next."""
     lines = [
         f"after {world.time:.1f} s and {world.car.odometer:.0f} m",
-        "Enter run again · N next seed · Esc settings",
+        "Enter run again · N next · Esc start menu",
     ]
     draw_card(surface, font, big, ending_title(ending), ending_color(ending), lines, center)
 

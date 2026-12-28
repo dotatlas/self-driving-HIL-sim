@@ -176,7 +176,7 @@ def test_tab_h_esc_and_enter_do_what_the_keys_card_says():
     press(window, pygame.K_SPACE)  # any key closes the keys card, and does nothing else
     assert not window.show_keys and not window.pacer.paused
     press(window, pygame.K_ESCAPE)
-    assert window.in_settings and window.info.ending == "stopped"
+    assert window.in_menu and window.info.ending == "stopped"
     window.start_run()
     assert window.info.history == ["stopped"] and window.info.number == 2
     window.info.ending = "arrived"
@@ -200,12 +200,12 @@ def test_every_card_draws_at_1080p_and_4k(height):
     window.draw_run()
 
 
-def test_the_window_draws_settings_and_a_run_without_a_screen(tmp_path):
-    """Smoke test: the settings screen, a started run and an ended run all draw."""
+def test_the_window_draws_the_menu_and_a_run_without_a_screen(tmp_path):
+    """Smoke test: the menu, a started run and an ended run all draw."""
     from hilsim.window import Window
 
     window = Window(TOWN, seed=1, speed=8.0)
-    window.draw_settings()
+    window.menu.draw()
     window.start_run()
     for _ in range(30):
         window.advance(1 / 60)
@@ -216,29 +216,6 @@ def test_the_window_draws_settings_and_a_run_without_a_screen(tmp_path):
     window.draw_run()
     assert window.info.ending == "left the road"
     pygame.image.save(window.screen, tmp_path / "frame.png")
-
-
-def test_settings_arrows_go_both_ways_and_stop_at_the_ends():
-    """Clicking '<' lowers a setting, '>' raises it, and an end with no more options is dimmed."""
-    from hilsim.window import SETTINGS, Window
-
-    window = Window(TOWN, seed=1, speed=1.0)
-
-    def click(row: str, side: int) -> None:
-        rect = window.settings_rects()[SETTINGS.index(row)]
-        pos = window.arrow_rects(rect)[side].center
-        window.settings_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=pos))
-
-    click("seed", 0)
-    assert window.seed == 0
-    click("seed", 1)
-    assert window.seed == 1
-    click("speed", 0)
-    assert window.pacer.speed == 0.5
-    window.seed = 0
-    assert not window.can_change("seed", -1)
-    assert not window.can_change("map", -1)  # the first map: nothing before it
-    window.draw_settings()
 
 
 def count(surface, color) -> int:
@@ -279,41 +256,6 @@ def test_walkers_stay_visible_when_zoomed_out(world):
     camera.update(world)
     draw_world(surface, world, camera, {}, NO_LAYERS)
     assert count(surface, COLORS["pedestrian"]) >= 4 * 300  # 4 walkers, each a clear dot
-
-
-def test_the_settings_screen_starts_with_its_button_and_training_waits_for_a5():
-    """Clicking Start begins a run; Train is shown dimmed and does nothing until training exists."""
-    from hilsim.window import SETTINGS, Window
-
-    window = Window(TOWN, seed=1, speed=1.0)
-    window.draw_settings()
-
-    def click(pos) -> None:
-        window.settings_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=pos))
-
-    click(window.train_rect().center)
-    assert window.in_settings
-    click(window.settings_rects()[SETTINGS.index("start")].center)
-    assert not window.in_settings and window.info.number == 1
-
-
-def test_the_scripted_checkbox_greys_out_the_trained_driver_row():
-    """Ticked: the scripted driver runs and the trained row is off. Unticked with no trained
-    drivers: the row says so and Start does nothing."""
-    from hilsim.window import SETTINGS, Window
-
-    window = Window(TOWN, seed=1, speed=1.0)
-    assert window.scripted and not window.row_enabled("trained")
-    window.selected = SETTINGS.index("scripted")
-    window.settings_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN))
-    assert SETTINGS[window.selected] == "seed"  # the greyed row is skipped
-    rect = window.settings_rects()[SETTINGS.index("scripted")]
-    window.settings_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center))
-    assert not window.scripted and window.row_enabled("trained")
-    assert dict(window.settings_rows())["trained driver"] == "none trained yet"
-    window.draw_settings()
-    window.settings_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN))
-    assert window.in_settings  # no driver chosen: nothing to start
 
 
 def test_labels_name_each_thing_and_turn_off_with_their_layer(world):
@@ -393,93 +335,6 @@ def test_scenes_draw_lines_and_replays_by_kind_and_skip_absent_ones(tmp_path):
     assert NAMES["cyclist"] == "cyclist"
 
 
-def scene_window(tmp_path, scenes: int, files: int = 0):
-    """Return a window whose imported scenes and Waymo files are in tmp_path."""
-    from hilsim.window import Window
-
-    write_scenes(tmp_path / "local", scenes)
-    (tmp_path / "data").mkdir()
-    for n in range(files):
-        (tmp_path / "data" / f"validation.tfrecord-0000{n}-of-00150").write_bytes(b"")
-    return Window(TOWN, seed=1, speed=1.0, scenes=tmp_path / "local", data=tmp_path / "data")
-
-
-def test_the_scene_row_is_greyed_until_scenes_are_imported(tmp_path):
-    """With no scenes the map row offers only the town and the scene row says to import."""
-    window = scene_window(tmp_path, scenes=0)
-    assert not window.can_change("map", 1) and not window.row_enabled("scene")
-    assert dict(window.settings_rows())["waymo scene"] == "none imported: press Import"
-    window.draw_settings()
-
-
-def test_a_scene_is_picked_with_the_arrows_or_by_typing_and_then_driven(tmp_path):
-    """The map row moves to the Waymo scenes; typing part of a name jumps to that scene."""
-    from hilsim.window import SETTINGS
-
-    window = scene_window(tmp_path, scenes=3)
-    window.change("map", 1)
-    assert window.row_enabled("scene")
-    window.selected = SETTINGS.index("scene")
-    for key in (pygame.K_0, pygame.K_0, pygame.K_2):
-        window.settings_event(pygame.event.Event(pygame.KEYDOWN, key=key, unicode=chr(key)))
-    assert window.scene_file().name == "waymo-validation-00000-002.yaml"
-    assert window.settings_rows()[SETTINGS.index("scene")] == (
-        'waymo scene  "002"',
-        "validation-00000-002  (3 of 3)",
-    )
-    window.draw_settings()
-    window.start_run()
-    assert window.world.name.startswith("waymo validation-00000-002")
-    window.draw_run()
-    window.in_settings = True
-    window.settings_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_BACKSPACE, unicode=""))
-    assert window.typed == "00" and window.scene_index == 0  # searches again from the top
-
-
-def test_the_import_button_waits_for_a_file_then_imports(tmp_path, monkeypatch):
-    """Greyed with the folder named until a Waymo file is there; then it imports and the
-    scene row comes alive."""
-    import hilsim.waymo
-    import hilsim.window
-
-    monkeypatch.setattr(hilsim.window, "waymo_ready", lambda: True)  # as if protobuf is installed
-    window = scene_window(tmp_path, scenes=0)
-    assert not window.import_ready() and "data" in window.import_label()
-    window.settings_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_i, unicode="i"))
-    assert window.scenes == []
-    window = scene_window(tmp_path / "with", scenes=0, files=1)
-
-    def fake_import(data, out, progress):
-        write_scenes(out, 2)
-        progress(1, 1)
-        return {"imported": 2}
-
-    monkeypatch.setattr(hilsim.waymo, "import_all", fake_import)
-    assert window.import_ready()
-    window.settings_event(
-        pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=window.import_rect().center)
-    )
-    assert len(window.scenes) == 2 and "2 scenes" in window.import_label()
-    assert window.can_change("map", 1)
-
-
-@pytest.mark.parametrize("height", [1080, 2160])
-def test_the_longest_scene_name_and_import_text_fit_their_boxes(tmp_path, height):
-    """The worst-case scene row, its typed label and the Import button's longest text fit."""
-    from hilsim.window import SCENE_NAME_CHARS, SETTINGS
-
-    window = scene_window(tmp_path, scenes=1)
-    window.screen = pygame.display.set_mode((height * 16 // 9, height))
-    window.set_fonts()
-    row = window.settings_rects()[SETTINGS.index("scene")]
-    left, right = window.arrow_rects(row)
-    value = window.font.size("training_20s-00999-074  (46000 of 46000)")[0]
-    label = window.font.size('waymo scene  "' + "9" * SCENE_NAME_CHARS + '"')[0]
-    assert value < right.left - left.right and label < left.left - row.left
-    button = window.font.size("Import Waymo scenes  (needs: uv sync --group waymo)")[0]
-    assert button < window.import_rect().width
-
-
 def test_only_things_near_the_car_get_a_tag(world):
     """A thing far from the car is drawn but not named, so a busy scene stays readable."""
     from hilsim.view import LABEL_RANGE_M
@@ -496,34 +351,3 @@ def test_only_things_near_the_car_get_a_tag(world):
     near = pygame.Surface((1920, 1080))
     draw_world(near, world, camera, {}, layers, font)
     assert count(near, TEXT) > count(far, TEXT)
-
-
-def test_without_protobuf_the_import_button_says_what_to_install(tmp_path, monkeypatch):
-    """With no waymo group installed the button is greyed and names the command."""
-    import hilsim.window
-
-    monkeypatch.setattr(hilsim.window, "waymo_ready", lambda: False)
-    window = scene_window(tmp_path, scenes=0, files=1)
-    assert not window.import_ready() and "uv sync --group waymo" in window.import_label()
-
-
-def test_a_full_scene_name_with_dashes_can_be_typed(tmp_path):
-    """Every character of a scene's name can be typed, so one of thousands can be found."""
-    from hilsim.window import SETTINGS
-
-    window = scene_window(tmp_path, scenes=3)
-    window.change("map", 1)
-    window.selected = SETTINGS.index("scene")
-    for ch in "00000-002":
-        window.settings_event(pygame.event.Event(pygame.KEYDOWN, key=ord(ch), unicode=ch))
-    assert window.typed == "00000-002" and window.scene_index == 2
-
-
-def test_a_scene_given_on_the_command_line_is_preselected(tmp_path):
-    """Opening the window with a scene's file puts the map and scene rows on it."""
-    from hilsim.window import Window
-
-    write_scenes(tmp_path, 3)
-    chosen = tmp_path / "waymo-validation-00000-001.yaml"
-    window = Window(chosen, seed=1, speed=1.0, scenes=tmp_path, data=tmp_path)
-    assert window.on_scenes() and window.scene_file().name == chosen.name
