@@ -18,7 +18,7 @@ from hilsim.estimate import Estimate  # noqa: E402
 from hilsim.geometry import Point, rect_corners  # noqa: E402
 from hilsim.path import Path  # noqa: E402
 from hilsim.sensors import Gnss, Lidar, Radar  # noqa: E402
-from hilsim.things import Thing  # noqa: E402
+from hilsim.things import Thing, kind_of  # noqa: E402
 from hilsim.tracker import Plan  # noqa: E402
 from hilsim.world import World  # noqa: E402
 
@@ -226,11 +226,6 @@ def draw_thing(surface, camera: Camera, thing: Thing, sprites, px: float) -> Non
     stripe = round(0.3 * size)  # the white band of a traffic cone
     pygame.draw.line(surface, RING, (x - size // 2, y + stripe), (x + size // 2, y + stripe), 2)
     pygame.draw.polygon(surface, OUTLINE, cone, max(1, round(2 * px)))
-
-
-def kind_of(thing: Thing) -> str:
-    """Return what a thing is, for its colour and name: a replay says; others by their class."""
-    return getattr(thing, "kind", type(thing).__name__.lower())
 
 
 def mark_size(thing: Thing, camera: Camera, px: float) -> float:

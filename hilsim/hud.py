@@ -14,7 +14,7 @@ from hilsim.estimate import Estimate
 from hilsim.pacing import Pacer
 from hilsim.score import score, score_terms
 from hilsim.things import Replay
-from hilsim.view import LAYER_COLORS, MUTED, PANEL, TEXT
+from hilsim.view import LAYER_COLORS, LAYERS, MUTED, PANEL, TEXT
 from hilsim.world import TIME_LIMIT_S, World
 
 BASE_FONT_PX = 18  # body text at 1080p
@@ -29,7 +29,7 @@ KEYS = (
     ("+ / -", "playback speed"),
     ("F", "follow the car or show the whole map"),
     ("mouse wheel", "zoom"),
-    ("1 - 6", "turn a map layer on or off"),
+    (f"1 - {len(LAYERS)}", "turn a map layer on or off"),
     ("Tab", "every car stat and sensor value"),
     ("R, or Enter at the end", "run again"),
     ("N", "next Waymo scene, or new town traffic"),
@@ -85,13 +85,12 @@ def ending_color(ending: str):
 
 def run_line(world: World, info: RunInfo) -> str:
     """Return the one line at the top left: run number, time, progress along the route, score."""
-    done = world.route.project((world.car.x, world.car.y))[0]
-    total = world.route.length
+    done, total = world.progress, world.route.length
     progress = f"{done:.0f} of {total:.0f} m ({100 * done / total:.0f}%)"
     replays = [thing for thing in world.things if isinstance(thing, Replay)]
     over = " · recording over, road now empty" if replays and replays[0].over() else ""
-    points = f"score {score(world, info.ending):.0f}"
-    return f"Run {info.number} · {world.time:.1f} s · {progress} · {points}{over}"
+    points = round(score(world, info.ending))  # a whole number, so there is no "-0"
+    return f"Run {info.number} · {world.time:.1f} s · {progress} · score {points}{over}"
 
 
 def drive_lines(car: Car) -> tuple[str, str, int, int, str]:
@@ -129,8 +128,8 @@ def estimate_lines(car: Car, estimate: Estimate) -> list[tuple[str, str]]:
 def score_line(world: World, ending: str) -> str:
     """Return the end card's score, with each rule that gave or cost points."""
     terms = score_terms(world, ending)
-    parts = [f"{name} {points:+.0f}" for name, points in terms.items() if round(points)]
-    return f"score {sum(terms.values()):.0f}: {', '.join(parts)}"
+    parts = ", ".join(f"{name} {points:+.0f}" for name, points in terms.items() if round(points))
+    return f"score {round(sum(terms.values()))}" + (f": {parts}" if parts else "")
 
 
 def stat_lines(world: World) -> list[tuple[str, str]]:

@@ -16,7 +16,7 @@ ENDING_COST = {
     "hit a vehicle": 300.0,
     "hit a building": 200.0,
     "drove on the sidewalk": 200.0,
-    "hit a obstacle": 100.0,
+    "hit an obstacle": 100.0,
     "left the road": 100.0,
     "arrived": 0.0,
     "timeout": 0.0,

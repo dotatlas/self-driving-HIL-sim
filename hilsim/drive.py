@@ -7,6 +7,7 @@ how it ended into points.
 from collections.abc import Callable
 
 from hilsim.drivers import Driver, ScriptedPlanner
+from hilsim.things import kind_of
 from hilsim.world import DT, OFF_ROAD_LIMIT_S, TIME_LIMIT_S, World
 
 DRIVERS: dict[str, Callable] = {
@@ -21,7 +22,8 @@ def drive_step(world: World, driver) -> str | None:
     result = world.step(driver.controls(world.car), DT)
     world.sense()
     if result.hit is not None:
-        return f"hit a {getattr(result.hit, 'kind', type(result.hit).__name__.lower())}"
+        kind = kind_of(result.hit)
+        return f"hit an {kind}" if kind == "obstacle" else f"hit a {kind}"
     if result.on_sidewalk:
         return "drove on the sidewalk"
     if world.off_road_s >= OFF_ROAD_LIMIT_S - 1e-9:

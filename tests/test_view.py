@@ -165,6 +165,12 @@ def test_the_run_line_and_ending_titles_read_plainly(world):
     assert ending_title("timeout") == "Gave up after 180 s"
 
 
+def test_a_score_just_below_zero_reads_0(world):
+    """In the first moments of a run the score is -0.1: that is "0", not "-0"."""
+    world.progress, world.time = world.start_progress, 1.0
+    assert "score 0" in run_line(world, RunInfo()) and score_line(world, "stopped") == "score 0"
+
+
 def test_the_drive_card_reads_plainly(world):
     """Speed with mph, gas and brake in %, steering in degrees and a side."""
     world.car.speed, world.car.gas, world.car.brake = 8.0, 0.43, 0.0

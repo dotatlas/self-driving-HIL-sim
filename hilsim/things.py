@@ -35,6 +35,11 @@ class Thing:
         return 0.0, 0.0
 
 
+def kind_of(thing: Thing) -> str:
+    """Return what a thing is, for its colour, its name and the cost of hitting it."""
+    return getattr(thing, "kind", type(thing).__name__.lower())  # a replay says it itself
+
+
 class Building(Thing):
     """A building: a rectangle the car must not touch."""
 

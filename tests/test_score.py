@@ -5,10 +5,11 @@ from pathlib import Path
 import pytest
 
 from hilsim.car import Controls
-from hilsim.drive import DRIVERS, drive_headless
+from hilsim.drive import DRIVERS, drive_headless, drive_step
 from hilsim.mapfile import REPLAY_KINDS, load_map
+from hilsim.path import Path as Line
 from hilsim.score import ENDING_COST, score, score_terms
-from hilsim.things import Building, Obstacle, Pedestrian, Vehicle
+from hilsim.things import Building, Obstacle, Pedestrian, Replay, Vehicle
 
 TOWN = Path(__file__).resolve().parent.parent / "maps" / "town.yaml"
 
@@ -59,19 +60,27 @@ def test_life_costs_most_then_damage(world):
     cost = {ending: -score_terms(world, ending)["ending"] for ending in ENDING_COST}
     assert cost["hit a pedestrian"] == cost["hit a cyclist"] == cost["hit a vehicle"] == 300
     assert cost["hit a building"] == cost["drove on the sidewalk"] == 200
-    assert cost["hit a obstacle"] == cost["left the road"] == 100
+    assert cost["hit an obstacle"] == cost["left the road"] == 100
 
 
-def test_everything_that_can_be_hit_has_a_cost():
+HERE, LINE = (5.0, -1.75, 0.0), Line([(5.0, -1.75), (9.0, -1.75)])  # on top of the car
+THINGS = [Building(*HERE, 2, 2), Obstacle(*HERE, 2, 2)]
+THINGS += [Pedestrian.on_path(LINE, 0.0), Vehicle.on_lane(LINE, 0.0)]
+THINGS += [Replay.from_states(kind, 1, 1, [[*HERE, 0, 0]] * 9) for kind in REPLAY_KINDS]
+
+
+@pytest.mark.parametrize("thing", THINGS, ids=lambda thing: type(thing).__name__)
+def test_everything_that_can_be_hit_has_a_cost(world, thing):
     """A new kind of thing without a cost fails here, not in the middle of training."""
-    kinds = {kind.__name__.lower() for kind in (Building, Obstacle, Pedestrian, Vehicle)}
-    assert all(f"hit a {kind}" in ENDING_COST for kind in kinds | set(REPLAY_KINDS))
+    world.things = [thing]
+    ending = drive_step(world, DRIVERS["scripted"](world))
+    assert ending.startswith("hit ") and ENDING_COST[ending] >= 100
 
 
 def test_the_best_run_with_a_hit_loses_to_a_run_that_barely_moves(world):
     """Hitting even a cone at the very end scores below a clean run that got nowhere."""
     world.progress, world.time = world.route.length, 10.0
-    assert score(world, "hit a obstacle") < 0
+    assert score(world, "hit an obstacle") < 0
 
 
 def test_a_whole_drive_scores_close_to_100():
