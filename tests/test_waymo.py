@@ -87,6 +87,70 @@ def test_a_scene_becomes_a_map_around_the_waymo_car():
     assert drive[0] == [0.0, 0.0, 0.0, 6.0, 0.0] and drive[-1] == [48.0, 0.0, 0.0, 6.0, 0.0]
 
 
+def add_lane(scenario: Scenario, number: int, points: list) -> None:
+    """Add a lane with a point every half metre, as Waymo's have, through the given corners."""
+    lane, path = scenario.map_features.add(id=number).lane, Path(points)
+    for i in range(int(path.length * 2) + 1):
+        x, y, _ = path.at(i / 2)
+        lane.polyline.add(x=x, y=y)
+
+
+def show(scenario: Scenario, lane: int, colors: list[int]) -> None:
+    """Let a lane's light show these Waymo states, one per 0.1 s from "now" on."""
+    while len(scenario.dynamic_map_states) < STEPS:
+        scenario.dynamic_map_states.add()
+    for i, state in enumerate(colors):
+        scenario.dynamic_map_states[NOW + i].lane_states.add(lane=lane, state=state)
+
+
+def test_the_light_of_the_lane_we_drive_is_imported():
+    """Three lanes start at the same stop line, 20 m ahead: straight on (ours), left and right.
+    Ours is red, then green; a light from the other side of the crossing is not ours."""
+    scenario = make_scenario()
+    line = (1030, 500)
+    add_lane(scenario, 11, [line, (1055, 500)])
+    add_lane(scenario, 12, [line, (1042, 503), (1050, 520)])
+    add_lane(scenario, 13, [line, (1040, 497), (1045, 480)])
+    add_lane(scenario, 14, [(1050, 501.5), (1025, 501.5)])
+    show(scenario, 11, [4] * 30 + [6] * 20)
+    for other in (12, 13, 14):
+        show(scenario, other, [6] * 30 + [4] * 20)
+    data, _ = scene_map(scenario, "waymo-x")
+    light = [[0.0, "red"], [3.0, "green"], [5.0, None]]
+    assert data["signals"] == [{"x": 20.0, "y": 0.0, "light": light}]
+
+
+@pytest.mark.parametrize(
+    ("states", "light"),
+    [
+        ([1, 1, 2, 2, 3], [[0.0, "red"], [0.2, "yellow"], [0.4, "green"], [0.5, None]]),  # arrows
+        ([0, 0, 4, 0, 4, 6], [[0.2, "red"], [0.5, "green"], [0.6, None]]),  # a short gap is filled
+        ([8, 5, 8, 5], [[0.0, "yellow"], [0.4, None]]),  # flashing yellow
+    ],
+)
+def test_a_light_becomes_its_changes_of_colour(states, light):
+    """A gap keeps the colour before it; after the last sight of it nobody knows."""
+    scenario = make_scenario()
+    add_lane(scenario, 11, [(1030, 500), (1055, 500)])
+    show(scenario, 11, states)
+    assert scene_map(scenario, "waymo-x")[0]["signals"][0]["light"] == light
+
+
+def test_stop_signs_are_imported_and_a_light_nobody_saw_is_not():
+    """A sign has no light in the map. Not ours: a sign of the lane beside ours, and one whose
+    line is under our nose at the start, where no driver could still stop."""
+    scenario = make_scenario()
+    add_lane(scenario, 11, [(1030, 500), (1040, 500)])
+    add_lane(scenario, 12, [(1045, 502.4), (1055, 502.4)])
+    add_lane(scenario, 13, [(1050, 500), (1056, 500)])
+    scenario.map_features.add(id=21).stop_sign.lane.extend([11])
+    scenario.map_features.add(id=22).stop_sign.lane.extend([12])
+    add_lane(scenario, 14, [(1012, 500), (1025, 500)])
+    scenario.map_features.add(id=23).stop_sign.lane.extend([14])
+    show(scenario, 13, [0] * 20)
+    assert scene_map(scenario, "waymo-x")[0]["signals"] == [{"x": 20.0, "y": 0.0}]
+
+
 def test_the_route_goes_where_the_waymo_car_crawled():
     """Below 1 m/s it moves under 10 cm a step; the route still goes round with it."""
     scenario = make_scenario()

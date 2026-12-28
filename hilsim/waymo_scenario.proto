@@ -76,12 +76,37 @@ message Crosswalk {
   repeated MapPoint polygon = 1;
 }
 
+message StopSign {
+  repeated int64 lane = 1;
+}
+
+message TrafficSignalLaneState {
+  enum State {
+    LANE_STATE_UNKNOWN = 0;
+    LANE_STATE_ARROW_STOP = 1;
+    LANE_STATE_ARROW_CAUTION = 2;
+    LANE_STATE_ARROW_GO = 3;
+    LANE_STATE_STOP = 4;
+    LANE_STATE_CAUTION = 5;
+    LANE_STATE_GO = 6;
+    LANE_STATE_FLASHING_STOP = 7;
+    LANE_STATE_FLASHING_CAUTION = 8;
+  }
+  optional int64 lane = 1;
+  optional State state = 2;
+}
+
+message DynamicMapState {
+  repeated TrafficSignalLaneState lane_states = 1;
+}
+
 message MapFeature {
   optional int64 id = 1;
   oneof feature_data {
     LaneCenter lane = 3;
     RoadLine road_line = 4;
     RoadEdge road_edge = 5;
+    StopSign stop_sign = 7;
     Crosswalk crosswalk = 8;
   }
 }
@@ -91,6 +116,7 @@ message Scenario {
   repeated double timestamps_seconds = 1;
   optional int32 current_time_index = 10;
   repeated Track tracks = 2;
+  repeated DynamicMapState dynamic_map_states = 7;
   repeated MapFeature map_features = 8;
   optional int32 sdc_track_index = 6;
 }

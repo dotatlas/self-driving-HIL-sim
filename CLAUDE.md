@@ -32,7 +32,7 @@ Every driver is a planner plus the same tracker, which is not learned. A path is
 | `tools/` | Code generators and the `run.bat` menu |
 
 ## File formats
-- **Maps** (`maps/*.yaml`): metres, radians and m/s; x is east, y is north. `maps/town.yaml` is a commented example. Tables: `roads`, `lanes` (one-way), `markings`, `buildings`, `obstacles`, `pedestrians`, `vehicles`, `replays` (recorded tracks, one state per 0.1 s), `start`, `destination`, `route`.
+- **Maps** (`maps/*.yaml`): metres, radians and m/s; x is east, y is north. `maps/town.yaml` is a commented example. Tables: `roads`, `lanes` (one-way), `markings`, `signals` (traffic lights and stop signs), `buildings`, `obstacles`, `pedestrians`, `vehicles`, `replays` (recorded tracks, one state per 0.1 s), `start`, `destination`, `route`.
 - **Waymo scenes:** raw files go in `data/waymo/`, converted maps in `maps/local/`. The license forbids sharing them, so both are gitignored. Never commit them.
 
 ## Commands

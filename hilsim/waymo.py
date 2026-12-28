@@ -19,6 +19,7 @@ import yaml
 from hilsim.car import CarParams
 from hilsim.geometry import Point, project_on_segment
 from hilsim.mapfile import MapError, build_world
+from hilsim.path import Path as Line
 from hilsim.world import ARRIVAL_RADIUS
 
 LANE_WIDTH = 3.7  # m. shortcut: one width for every lane; read the boundary lines if needed
@@ -30,6 +31,10 @@ LINE_COLORS = {1: "white", 2: "white", 3: "white", 4: "yellow", 5: "yellow"}
 LINE_COLORS |= {6: "yellow", 7: "yellow", 8: "yellow"}
 DASHED_LINES = {1, 4, 5}  # broken single white, broken single and double yellow
 KINDS = {1: "vehicle", 2: "pedestrian", 3: "cyclist"}  # type 4, "other", is skipped
+# Arrows, then round lights, then flashing yellow. Not here: 0, not seen, and 7, flashing red.
+LIGHT_COLORS = {1: "red", 2: "yellow", 3: "green", 4: "red", 5: "yellow", 6: "green", 8: "yellow"}
+CROSSING_M = 10.0  # two stop lines closer than this along the route are the same crossing
+CORNER_CUT_M = 5.0  # a car that cuts the corner is at most this far from its lane's centre
 BIKE_LANE = 3
 DUMPER = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
 
@@ -60,6 +65,44 @@ def simplify(points: list[Point], tolerance: float = SIMPLIFY_M) -> list[Point]:
             kept.append(points[i])
             since = i
     return [*kept, points[-1]]
+
+
+def light_changes(colors: list[str | None]) -> list[list]:
+    """Return when a light shows what, [second, color], from its color at each 0.1 s.
+
+    It keeps its color through a gap (None); after the last sight of it nobody knows (null).
+    """
+    changes = []
+    for i, color in enumerate(colors):
+        if color and (not changes or color != changes[-1][1]):
+            changes.append([round(i * STEP_S, 1), color])
+    if changes:
+        last = max(i for i, color in enumerate(colors) if color)
+        changes.append([round((last + 1) * STEP_S, 1), None])
+    return changes
+
+
+def route_signals(signals: list[tuple[list[Point], dict]], route: Line) -> list[dict]:
+    """Return the lights and stop signs on our route, as the map file wants them.
+
+    signals holds (lane, light), for Waymo ties each to the lane that starts at its stop line.
+    Several lanes start at one line (left, straight, right): ours is the one our route follows.
+    """
+    ours = []
+    nose = CarParams().length / 2  # a line behind it at the start is already crossed
+    for lane, light in signals:
+        along, beside = route.project(lane[0])
+        if beside > LANE_WIDTH / 2 or not nose < along < route.length:
+            continue  # we do not drive over this stop line
+        driven = [route.project(p) for p in lane[1:60]]  # its first 30 m, as far as we get
+        driven = [(there, gap) for there, gap in driven if there < route.length]
+        if driven and driven[-1][0] > along:  # else it runs the other way
+            ours.append((max(gap for _, gap in driven), along, lane[0], light))
+    kept: dict[float, dict] = {}
+    for gap, along, (x, y), light in sorted(ours, key=lambda found: found[0]):  # best fit first
+        if gap < CORNER_CUT_M and all(abs(along - other) > CROSSING_M for other in kept):
+            kept[along] = {"x": x, "y": y, **light}
+    return [kept[along] for along in sorted(kept)]
 
 
 def scene_map(scenario, name: str) -> tuple[dict | None, str]:
@@ -104,9 +147,13 @@ def scene_map(scenario, name: str) -> tuple[dict | None, str]:
     route = [list(p) for p in simplify([tuple(p) for p in route])]
     span = (len(sdc.states) - 1 - now) * STEP_S
 
-    lanes, markings = [], []
+    lanes, markings, centres, signed = [], [], {}, []
     for feature in scenario.map_features:
         kind = feature.WhichOneof("feature_data")
+        if kind == "lane":
+            centres[feature.id] = [tuple(at(p.x, p.y)) for p in feature.lane.polyline]
+        elif kind == "stop_sign":
+            signed += [(lane, {}) for lane in feature.stop_sign.lane]
         if kind == "lane" and feature.lane.type != BIKE_LANE and len(feature.lane.polyline) > 1:
             points = simplify([tuple(at(p.x, p.y)) for p in feature.lane.polyline])
             if math.dist(points[0], points[-1]) > 0.1:
@@ -142,11 +189,21 @@ def scene_map(scenario, name: str) -> tuple[dict | None, str]:
             }
         )
 
+    seen_lights = [
+        {light.lane: LIGHT_COLORS.get(light.state) for light in step.lane_states}
+        for step in scenario.dynamic_map_states[now:]
+    ]
+    for lane in sorted({lane for step in seen_lights for lane in step}):
+        if light := light_changes([step.get(lane) for step in seen_lights]):
+            signed.append((lane, {"light": light}))
+    signals = [(centres[lane], light) for lane, light in signed if centres.get(lane)]
+
     data = {
         "name": f"waymo {name.removeprefix(PREFIX)} ({scenario.scenario_id})",
         "sidewalk_width": 0.0,
         "lanes": lanes,
         "markings": markings,
+        "signals": route_signals(signals, Line([tuple(p) for p in route])),
         "replays": replays,
         "start": {
             "x": 0.0,
