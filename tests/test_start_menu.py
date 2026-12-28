@@ -168,3 +168,24 @@ def test_the_longest_texts_stay_inside_their_boxes(tmp_path, size, monkeypatch):
         menu.number_help()
     )[0]
     assert help_width < buttons["start", 0].width
+
+
+@pytest.mark.parametrize("numlock", [True, False])
+def test_the_numpad_types_numbers_and_toggles_layers(tmp_path, numlock):
+    """Numpad digits work like the top row, in the menu and during a run, Num Lock on or off."""
+    window = open_window(tmp_path)
+
+    def numpad(key, text):
+        text = text if numlock else ""
+        return pygame.event.Event(pygame.KEYDOWN, key=key, unicode=text)
+
+    window.menu.event(numpad(pygame.K_KP_2, "2"))
+    window.menu.event(numpad(pygame.K_KP_0, "0"))
+    assert window.menu.seed == 20
+    window.start_run()
+    before = dict(window.layers)
+    window.run_event(numpad(pygame.K_KP_2, "2"))
+    assert window.layers["lidar"] != before["lidar"]
+    window.run_event(numpad(pygame.K_KP_0, "0"))  # there is no layer 0
+    window.run_event(numpad(pygame.K_KP_9, "9"))  # nor 9
+    assert sum(window.layers[name] != before[name] for name in before) == 1

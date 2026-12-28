@@ -26,7 +26,7 @@ from hilsim.hud import (  # noqa: E402
 )
 from hilsim.mapfile import load_map  # noqa: E402
 from hilsim.pacing import Pacer  # noqa: E402
-from hilsim.start_menu import Menu  # noqa: E402
+from hilsim.start_menu import Menu, digit  # noqa: E402
 from hilsim.view import LAYERS, Camera, draw_world, load_sprites  # noqa: E402
 
 REPO = FilePath(__file__).resolve().parent.parent
@@ -126,8 +126,8 @@ class Window:
             self.pacer.slower()
         elif key == pygame.K_f:
             self.camera.follow = not self.camera.follow
-        elif pygame.K_1 <= key < pygame.K_1 + len(self.layers):
-            name = list(self.layers)[key - pygame.K_1]
+        elif digit(event) and 1 <= int(digit(event)) <= len(self.layers):
+            name = list(self.layers)[int(digit(event)) - 1]
             self.layers[name] = not self.layers[name]
         elif key == pygame.K_TAB:
             self.details = not self.details

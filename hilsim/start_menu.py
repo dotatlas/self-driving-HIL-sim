@@ -33,6 +33,15 @@ def waymo_ready() -> bool:
     return True
 
 
+def digit(event) -> str:
+    """Return the digit a key press means, from the top row or the numpad, or ""."""
+    if pygame.K_0 <= event.key <= pygame.K_9:
+        return str(event.key - pygame.K_0)
+    if pygame.K_KP_1 <= event.key <= pygame.K_KP_0:  # pygame orders them 1 to 9, then 0
+        return str((event.key - pygame.K_KP_1 + 1) % 10)
+    return ""
+
+
 class Menu:
     """The start menu's choices, its keys and clicks, and its drawing."""
 
@@ -145,7 +154,7 @@ class Menu:
         if event.key == pygame.K_BACKSPACE:
             text = (str(self.number()) if self.typed is None else self.typed)[:-1]
         else:
-            text = (self.typed or "") + event.unicode
+            text = (self.typed or "") + digit(event)
         if text == "":
             self.typed = ""
         elif self.set_number(int(text)):  # a digit that would leave the limits is ignored
@@ -191,7 +200,7 @@ class Menu:
     def event(self, event) -> bool:
         """Handle a key or a click. Return True when the run should start."""
         if event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_BACKSPACE or event.unicode.isdecimal():
+            if event.key == pygame.K_BACKSPACE or digit(event):
                 self.type_key(event)
             elif event.key in (pygame.K_UP, pygame.K_DOWN):
                 rows = [r for r in ROWS if r != "import" or self.import_ready()]
