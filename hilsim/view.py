@@ -231,6 +231,8 @@ def draw_labels(surface, camera: Camera, world: World, px: float, font) -> None:
     x, y = camera.to_screen((car.x, car.y))
     above = y - car.params.length / 2 * camera.zoom - 3 * px  # clear of the car at any heading
     taken = [tag(surface, font, NAMES["car"], x, round(above), camera.width, [])]
+    corners = [pygame.Rect(camera.to_screen(c), (1, 1)) for c in car.corners()]
+    taken.append(corners[0].unionall(corners[1:]))  # no tag may hide our car
     for thing in world.things:
         if not thing.present:
             continue

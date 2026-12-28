@@ -365,3 +365,18 @@ def test_the_window_shows_the_off_road_countdown(monkeypatch):
     window.world.off_road_s = 0.0
     window.draw_run()
     assert signs == [("OFF THE ROAD", "the run ends in 1.4 s")]
+
+
+def test_a_name_tag_never_hides_our_car(world):
+    """A walker just below the car on screen gets no tag, because it would lie over the car."""
+    pygame.font.init()
+    font = make_font(1080)
+    walker = next(t for t in world.things if type(t).__name__ == "Pedestrian")
+    world.things = [walker]
+    world.car.x, world.car.y, world.car.heading = 50.0, -1.75, 0.0
+    walker.x, walker.y = 50.0, -4.5
+    camera = Camera(1920, 1080, center=(50.0, -1.75), zoom=8.0)
+    plain, tagged = pygame.Surface((1920, 1080)), pygame.Surface((1920, 1080))
+    draw_world(plain, world, camera, {}, NO_LAYERS, font)
+    draw_world(tagged, world, camera, {}, {**NO_LAYERS, "labels": True}, font)
+    assert count(tagged, COLORS["car"]) >= count(plain, COLORS["car"])
