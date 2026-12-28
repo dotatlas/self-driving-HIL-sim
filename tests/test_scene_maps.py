@@ -194,3 +194,14 @@ def test_a_scene_keeps_the_recorded_drive_to_learn_from(tmp_path):
     assert load(tmp_path, scene()).recorded_drive == []
     with pytest.raises(MapError, match=r"recorded_drive\[1\]: must be \[x, y"):
         load(tmp_path, scene(recorded_drive=[[0, 0, 0, 5, 0], [1, 2]]))
+
+
+def test_a_scene_starts_with_the_wheels_turned_as_the_recorded_car_had_them(tmp_path):
+    """Turning at 0.5 rad/s at 5 m/s is a 10 m radius; no recording or no turn is straight."""
+    turning = [[0, 0, 0.05 * i, 5, 0] for i in range(10)]
+    left = load(tmp_path, scene(recorded_drive=turning)).car
+    assert left.params.wheelbase / math.tan(left.steer) == pytest.approx(10)
+    right = load(tmp_path, scene(recorded_drive=[[x, y, -h, *v] for x, y, h, *v in turning])).car
+    assert right.steer == pytest.approx(-left.steer)
+    assert load(tmp_path, scene()).car.steer == 0
+    assert load(tmp_path, scene(recorded_drive=[[0, 0, 0, 5, 0]] * 10)).car.steer == 0

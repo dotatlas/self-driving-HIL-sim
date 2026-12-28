@@ -11,7 +11,7 @@ from typing import Any
 
 import yaml
 
-from hilsim.car import Car
+from hilsim.car import Car, clamp
 from hilsim.geometry import Point
 from hilsim.path import Path
 from hilsim.sensors import default_sensors
@@ -74,6 +74,8 @@ def build_world(data: Any, rng: random.Random) -> World:
         number(start, "heading", "start", default=0.0),
         number(start, "speed", "start", default=0.0, minimum=0.0),
     )
+    recorded_drive = recorded_states(items(data, "recorded_drive"), "recorded_drive")
+    car.steer = start_steer(recorded_drive, car)
     end = table(require(data, "destination", "map"), "destination", {"x", "y"})
     destination = (number(end, "x", "destination"), number(end, "y", "destination"))
     for where, p in (("start", (car.x, car.y)), ("destination", destination)):
@@ -90,7 +92,7 @@ def build_world(data: Any, rng: random.Random) -> World:
         name=str(data.get("name", "unnamed")),
         markings=[marking(m, f"markings[{i}]") for i, m in enumerate(items(data, "markings"))],
         cruise_speed=number(data, "cruise_speed", "map", default=8.0, positive=True),
-        recorded_drive=recorded_states(items(data, "recorded_drive"), "recorded_drive"),
+        recorded_drive=recorded_drive,
     )
 
 
@@ -136,6 +138,20 @@ def replay(data: Any, where: str) -> Replay:
     states = recorded_states(items(data, "states", min_count=1, where=where), f"{where}.states")
     length = number(data, "length", where, positive=True)
     return Replay.from_states(kind, length, number(data, "width", where, positive=True), states)
+
+
+def start_steer(recorded_drive: list, car: Car) -> float:
+    """Return the wheel angle a recorded car started with, from how fast it turned at first.
+
+    A scene can begin in the middle of a turn; starting with straight wheels would run wide.
+    """
+    seen = [state for state in recorded_drive[:6] if state]  # the first half second
+    if len(seen) < 2 or car.speed < 0.5:  # a car that stands still shows no turn
+        return 0.0
+    turned = math.remainder(seen[-1][2] - seen[0][2], math.tau)
+    yaw_rate = turned / (0.1 * (len(seen) - 1))
+    limit = car.params.max_steer
+    return clamp(math.atan(car.params.wheelbase * yaw_rate / car.speed), -limit, limit)
 
 
 def recorded_states(listed: list, where: str) -> list:
