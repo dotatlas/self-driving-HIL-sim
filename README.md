@@ -1,6 +1,6 @@
 # auto-safety-hil-ecu
 
-Self driving car sim that uses an stm32 as a safety emergency stop computer and uses waymo open motion dataset for creating the scanerios I train the ml model on
+Self driving car sim that uses an stm32 as a safety emergency stop computer and uses waymo open motion dataset for creating the scenarios I train the ml model on
 
 ## Waymo scenes
 
