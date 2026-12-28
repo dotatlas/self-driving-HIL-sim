@@ -9,6 +9,7 @@ pytest.importorskip("google.protobuf", reason="needs uv sync --group waymo")
 
 from hilsim.drive import DRIVERS, drive_headless  # noqa: E402
 from hilsim.mapfile import load_map  # noqa: E402
+from hilsim.path import Path  # noqa: E402
 from hilsim.waymo import import_all, read_records, scene_map, simplify  # noqa: E402
 from hilsim.waymo_scenario_pb2 import Scenario, Track  # noqa: E402
 
@@ -86,6 +87,23 @@ def test_a_scene_becomes_a_map_around_the_waymo_car():
     assert drive[0] == [0.0, 0.0, 0.0, 6.0, 0.0] and drive[-1] == [48.0, 0.0, 0.0, 6.0, 0.0]
 
 
+def test_the_route_goes_where_the_waymo_car_crawled():
+    """Below 1 m/s it moves under 10 cm a step; the route still goes round with it."""
+    scenario = make_scenario()
+    for i, state in enumerate(scenario.tracks[0].states[51:]):  # the last 4 s: round something
+        state.center_x = 1034.6 + 0.03 * i
+        state.center_y = 500 + 1.2 * math.sin(math.pi * i / 39)
+    data, _ = scene_map(scenario, "waymo-x")
+    route = Path([tuple(p) for p in data["route"]])
+    assert max(route.project(tuple(state[:2]))[1] for state in data["recorded_drive"]) < 0.2
+
+
+def test_a_scene_must_be_long_enough_to_be_driven():
+    """The run is won 4 m before the goal, so a 6 m scene would be won almost at once."""
+    assert scene_map(make_scenario(speed=0.8), "waymo-x")[1] == "the Waymo car barely moves"
+    assert scene_map(make_scenario(speed=1.2), "waymo-x")[1] == ""
+
+
 @pytest.mark.parametrize(
     ("change", "why"),
     [
@@ -95,6 +113,7 @@ def test_a_scene_becomes_a_map_around_the_waymo_car():
             lambda s: [st.MergeFrom(st.__class__(center_x=1010)) for st in s.tracks[0].states],
             "barely moves",
         ),
+        (lambda s: s.tracks[0].states[50].MergeFrom(Track().states.add(velocity_x=-2)), "reverses"),
         (
             lambda s: [
                 st.MergeFrom(st.__class__(center_y=530)) for st in s.tracks[0].states[40:60]

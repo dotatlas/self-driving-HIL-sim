@@ -19,10 +19,11 @@ import yaml
 from hilsim.car import CarParams
 from hilsim.geometry import Point, project_on_segment
 from hilsim.mapfile import MapError, build_world
+from hilsim.world import ARRIVAL_RADIUS
 
 LANE_WIDTH = 3.7  # m. shortcut: one width for every lane; read the boundary lines if needed
 SIMPLIFY_M = 0.05  # a point within this of the straight line past it is dropped
-MIN_ROUTE_M = 5.0  # a scene where the Waymo car moves less than this is skipped
+MIN_ROUTE_M = 2 * ARRIVAL_RADIUS  # a shorter scene is skipped: it would be won almost at once
 STEP_S = 0.1  # Waymo records 10 states a second
 PREFIX = "waymo-"  # every imported map's file name starts with this
 LINE_COLORS = {1: "white", 2: "white", 3: "white", 4: "yellow", 5: "yellow"}
@@ -87,10 +88,17 @@ def scene_map(scenario, name: str) -> tuple[dict | None, str]:
 
     if max(math.hypot(s.velocity_x, s.velocity_y) for s in future) > CarParams().top_speed:
         return None, "the Waymo car drives faster than our top speed"
-    route = [at(s.center_x, s.center_y) for s in future]
-    route = [p for i, p in enumerate(route) if i == 0 or math.dist(p, route[i - 1]) >= 0.1]
+    ahead = [
+        s.velocity_x * math.cos(s.heading) + s.velocity_y * math.sin(s.heading) for s in future
+    ]
+    if min(ahead) < -0.3:
+        return None, "the Waymo car reverses, which our car cannot"
+    route = [at(x0, y0)]
+    for s in future:  # a car that stands still jitters by a few cm: that is not a route
+        if math.dist(p := at(s.center_x, s.center_y), route[-1]) >= 0.1:
+            route.append(p)
     length = sum(math.dist(a, b) for a, b in zip(route, route[1:], strict=False))
-    if len(route) < 2 or length < MIN_ROUTE_M:
+    if length < MIN_ROUTE_M:
         return None, "the Waymo car barely moves"
     recorded = route  # every recorded point, for the lane check below
     route = [list(p) for p in simplify([tuple(p) for p in route])]
