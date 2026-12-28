@@ -185,3 +185,12 @@ def test_the_sidewalk_ends_the_run_at_once(tmp_path):
     world = load(tmp_path, data)
     assert world.check().on_sidewalk
     assert drive_step(world, DRIVERS["scripted"](world)) == "drove on the sidewalk"
+
+
+def test_a_scene_keeps_the_recorded_drive_to_learn_from(tmp_path):
+    """The recorded drive loads as it is, is empty on our own maps, and is checked like a replay."""
+    drive = [[0, 0, 0, 5, 0], None, [1, 0, 0, 5, 0]]
+    assert load(tmp_path, scene(recorded_drive=drive)).recorded_drive == drive
+    assert load(tmp_path, scene()).recorded_drive == []
+    with pytest.raises(MapError, match=r"recorded_drive\[1\]: must be \[x, y"):
+        load(tmp_path, scene(recorded_drive=[[0, 0, 0, 5, 0], [1, 2]]))

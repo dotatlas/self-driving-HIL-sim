@@ -96,6 +96,7 @@ class World:
     name: str = ""
     markings: list[Marking] = field(default_factory=list)
     cruise_speed: float = 8.0  # m/s the scripted driver holds on this map
+    recorded_drive: list = field(default_factory=list)  # how a real driver drove this scene
     time: float = 0.0  # s of simulated time
     off_road_s: float = 0.0  # s off the road without a break; back on the road it is 0 again
     steps: int = 0  # steps taken; sensors count their update periods in steps

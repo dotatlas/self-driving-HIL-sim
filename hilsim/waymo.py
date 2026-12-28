@@ -75,6 +75,16 @@ def scene_map(scenario, name: str) -> tuple[dict | None, str]:
         """Return a point moved so the Waymo car starts at (0, 0), to the cm."""
         return [round(x - x0, 2), round(y - y0, 2)]
 
+    def states_of(track) -> list:
+        """Return a track's states from now on: [x, y, heading, vx, vy], None where not seen."""
+        return [
+            [*at(s.center_x, s.center_y)]
+            + [round(s.heading, 3), round(s.velocity_x, 2), round(s.velocity_y, 2)]
+            if s.valid
+            else None
+            for s in track.states[now:]
+        ]
+
     if max(math.hypot(s.velocity_x, s.velocity_y) for s in future) > CarParams().top_speed:
         return None, "the Waymo car drives faster than our top speed"
     route = [at(s.center_x, s.center_y) for s in future]
@@ -115,23 +125,12 @@ def scene_map(scenario, name: str) -> tuple[dict | None, str]:
         seen = [s for s in track.states[now:] if s.valid]
         if not seen:
             continue
-        states = [
-            [
-                *at(s.center_x, s.center_y),
-                round(s.heading, 3),
-                round(s.velocity_x, 2),
-                round(s.velocity_y, 2),
-            ]
-            if s.valid
-            else None
-            for s in track.states[now:]
-        ]
         replays.append(
             {
                 "kind": KINDS[track.object_type],
                 "length": round(max(seen[0].length, 0.3), 2),
                 "width": round(max(seen[0].width, 0.3), 2),
-                "states": states,
+                "states": states_of(track),
             }
         )
 
@@ -149,6 +148,7 @@ def scene_map(scenario, name: str) -> tuple[dict | None, str]:
         },
         "destination": {"x": route[-1][0], "y": route[-1][1]},
         "route": route,
+        "recorded_drive": states_of(sdc),
         "cruise_speed": round(min(CarParams().top_speed, max(1.0, length / span)), 2),
     }
     try:

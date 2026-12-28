@@ -81,6 +81,9 @@ def test_a_scene_becomes_a_map_around_the_waymo_car():
     walker = data["replays"][0]
     assert walker["kind"] == "pedestrian" and walker["states"][0] is None
     assert walker["states"][-1][:2] == [90.0, 5.0] and len(walker["states"]) == STEPS - NOW
+    drive = data["recorded_drive"]  # what a new driver copies: the pose and velocity each 0.1 s
+    assert len(drive) == STEPS - NOW
+    assert drive[0] == [0.0, 0.0, 0.0, 6.0, 0.0] and drive[-1] == [48.0, 0.0, 0.0, 6.0, 0.0]
 
 
 @pytest.mark.parametrize(

@@ -20,7 +20,7 @@ from hilsim.world import Marking, Road, World
 
 TOP_KEYS = {"name", "roads", "sidewalk_width", "buildings", "obstacles", "pedestrians"}
 TOP_KEYS |= {"vehicles", "start", "destination", "route"}
-TOP_KEYS |= {"lanes", "markings", "replays", "cruise_speed"}  # recorded scenes
+TOP_KEYS |= {"lanes", "markings", "replays", "cruise_speed", "recorded_drive"}  # recorded scenes
 MARKING_KINDS = {"edge", "white", "yellow", "crosswalk"}
 REPLAY_KINDS = {"vehicle", "pedestrian", "cyclist"}
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # the C loader, when PyYAML has it
@@ -90,6 +90,7 @@ def build_world(data: Any, rng: random.Random) -> World:
         name=str(data.get("name", "unnamed")),
         markings=[marking(m, f"markings[{i}]") for i, m in enumerate(items(data, "markings"))],
         cruise_speed=number(data, "cruise_speed", "map", default=8.0, positive=True),
+        recorded_drive=recorded_states(items(data, "recorded_drive"), "recorded_drive"),
     )
 
 
@@ -132,17 +133,23 @@ def replay(data: Any, where: str) -> Replay:
     kind = data.get("kind")
     if kind not in REPLAY_KINDS:
         raise MapError(f"{where}.kind: must be one of {sorted(REPLAY_KINDS)}, got {kind!r}")
+    states = recorded_states(items(data, "states", min_count=1, where=where), f"{where}.states")
+    length = number(data, "length", where, positive=True)
+    return Replay.from_states(kind, length, number(data, "width", where, positive=True), states)
+
+
+def recorded_states(listed: list, where: str) -> list:
+    """Return a recorded track's states, one per 0.1 s: [x, y, heading, vx, vy] or None."""
     states = []
-    for i, state in enumerate(items(data, "states", min_count=1, where=where)):
-        label = f"{where}.states[{i}]"
+    for i, state in enumerate(listed):
+        label = f"{where}[{i}]"
         if state is None:
             states.append(None)
             continue
         if not (isinstance(state, list) and len(state) == 5):
             raise MapError(f"{label}: must be [x, y, heading, vx, vy] or null")
         states.append([number({"v": v}, "v", label) for v in state])
-    length = number(data, "length", where, positive=True)
-    return Replay.from_states(kind, length, number(data, "width", where, positive=True), states)
+    return states
 
 
 def piece(data: Any, where: str) -> tuple[float, float, float]:
