@@ -7,7 +7,7 @@ what a run is and how it is scored in A4 (D15, D18).
 from collections.abc import Callable
 
 from hilsim.drivers import ScriptedDriver
-from hilsim.world import World
+from hilsim.world import TIME_LIMIT_S, World
 
 DT = 0.01  # s per tick (D10)
 DRIVERS: dict[str, Callable] = {
@@ -27,7 +27,7 @@ def drive_step(world: World, driver) -> str | None:
         return "left the road"
     if result.arrived:
         return "arrived"
-    if world.time >= world.time_limit - 1e-9:
+    if world.time >= TIME_LIMIT_S - 1e-9:
         return "timeout"
     return None
 

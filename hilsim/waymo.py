@@ -149,7 +149,6 @@ def scene_map(scenario, name: str) -> tuple[dict | None, str]:
         },
         "destination": {"x": route[-1][0], "y": route[-1][1]},
         "route": route,
-        "time_limit": round(span, 2),
         "cruise_speed": round(min(CarParams().top_speed, max(1.0, length / span)), 2),
     }
     try:

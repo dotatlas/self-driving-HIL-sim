@@ -115,6 +115,7 @@ class Replay(Thing):
 
     states holds [x, y, heading, vx, vy] every REPLAY_STEP_S, or None where it was not seen;
     between two states it moves in a straight line. It is absent where a state is missing.
+    After the recording ends it is gone, so a slow car finishes its route on an empty road.
     shortcut: it replays the record and never reacts to our car (log replay).
     """
 
@@ -134,6 +135,10 @@ class Replay(Thing):
     def velocity(self) -> tuple[float, float]:
         """Return the recorded velocity, for the radar."""
         return self.vx, self.vy
+
+    def over(self) -> bool:
+        """Return True once the recording has ended. The window's run line says so."""
+        return self.time > (len(self.states) - 1) * REPLAY_STEP_S + 1e-9
 
     def place(self) -> None:
         """Set the pose between the two recorded states around the current time."""

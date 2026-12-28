@@ -10,7 +10,7 @@ from hilsim.path import Path
 from hilsim.things import Thing
 
 ARRIVAL_RADIUS = 4.0  # m from the destination
-TIME_LIMIT_S = 180.0  # a run's default length; a recorded scene ends with its recording
+TIME_LIMIT_S = 180.0  # a kill switch for a car that is stuck, far longer than any run needs
 
 
 @dataclass
@@ -93,7 +93,6 @@ class World:
     sidewalk_width: float = 2.0  # drawn beside each road; driving on it counts as off road
     name: str = ""
     markings: list[Marking] = field(default_factory=list)
-    time_limit: float = TIME_LIMIT_S  # s; the run ends as a timeout here
     cruise_speed: float = 8.0  # m/s the scripted driver holds on this map
     time: float = 0.0  # s of simulated time
     steps: int = 0  # steps taken; sensors count their update periods in steps

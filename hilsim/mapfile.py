@@ -16,11 +16,11 @@ from hilsim.geometry import Point
 from hilsim.path import Path
 from hilsim.sensors import default_sensors
 from hilsim.things import Building, Obstacle, Pedestrian, Replay, Thing, Vehicle
-from hilsim.world import TIME_LIMIT_S, Marking, Road, World
+from hilsim.world import Marking, Road, World
 
 TOP_KEYS = {"name", "roads", "sidewalk_width", "buildings", "obstacles", "pedestrians"}
 TOP_KEYS |= {"vehicles", "start", "destination", "route"}
-TOP_KEYS |= {"lanes", "markings", "replays", "time_limit", "cruise_speed"}  # recorded scenes
+TOP_KEYS |= {"lanes", "markings", "replays", "cruise_speed"}  # recorded scenes
 MARKING_KINDS = {"edge", "white", "yellow", "crosswalk"}
 REPLAY_KINDS = {"vehicle", "pedestrian", "cyclist"}
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # the C loader, when PyYAML has it
@@ -89,7 +89,6 @@ def build_world(data: Any, rng: random.Random) -> World:
         sidewalk_width=number(data, "sidewalk_width", "map", default=2.0, minimum=0.0),
         name=str(data.get("name", "unnamed")),
         markings=[marking(m, f"markings[{i}]") for i, m in enumerate(items(data, "markings"))],
-        time_limit=number(data, "time_limit", "map", default=TIME_LIMIT_S, positive=True),
         cruise_speed=number(data, "cruise_speed", "map", default=8.0, positive=True),
     )
 

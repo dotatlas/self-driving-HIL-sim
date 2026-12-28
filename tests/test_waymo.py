@@ -75,7 +75,7 @@ def test_a_scene_becomes_a_map_around_the_waymo_car():
     data, why = scene_map(make_scenario(), "waymo-validation-00000-000")
     assert why == ""
     assert data["start"] == {"x": 0.0, "y": 0.0, "heading": 0.0, "speed": 6.0}
-    assert data["destination"] == {"x": 48.0, "y": 0.0} and data["time_limit"] == 8.0
+    assert data["destination"] == {"x": 48.0, "y": 0.0}
     assert data["lanes"][0]["points"] == [[-10.0, 0.0], [190.0, 0.0]]
     assert data["markings"][0]["kind"] == "edge"
     walker = data["replays"][0]

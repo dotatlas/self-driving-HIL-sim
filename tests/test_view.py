@@ -138,7 +138,7 @@ def test_the_run_line_and_ending_titles_read_plainly(world):
     assert run_line(world, RunInfo(3)).startswith("Run 3 · 14.0 s · ")
     assert ending_title("arrived") == "Arrived at the goal"
     assert ending_title("hit a pedestrian") == "Hit a pedestrian"
-    assert ending_title("timeout") == "Out of time"
+    assert ending_title("timeout") == "Gave up after 180 s"
 
 
 def test_the_drive_card_reads_plainly(world):
@@ -318,7 +318,6 @@ def write_scenes(folder: Path, count: int) -> None:
             "start": {"x": 0, "y": 0, "heading": 0, "speed": 5},
             "destination": {"x": 40, "y": 0},
             "route": [[0, 0], [40, 0]],
-            "time_limit": 8.0,
         }
         (folder / f"waymo-validation-00000-{n:03d}.yaml").write_text(yaml.safe_dump(data))
 

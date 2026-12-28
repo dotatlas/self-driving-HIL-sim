@@ -5,13 +5,13 @@ import math
 import pytest
 import yaml
 
-from hilsim.car import Car
+from hilsim.car import Car, Controls
 from hilsim.drive import DRIVERS, drive_headless, drive_step
 from hilsim.mapfile import MapError, load_map
 from hilsim.path import Path
 from hilsim.sensors import Lidar
 from hilsim.things import Replay
-from hilsim.world import Road, World
+from hilsim.world import TIME_LIMIT_S, Road, World
 
 STILL = [0.0, 0.0, 0.0, 0.0, 0.0]  # x, y, heading, vx, vy
 
@@ -29,7 +29,6 @@ def scene(**changes) -> dict:
         "start": {"x": 0, "y": 0, "heading": 0, "speed": 5},
         "destination": {"x": 40, "y": 0},
         "route": [[0, 0], [40, 0]],
-        "time_limit": 8.0,
         "cruise_speed": 6.0,
     }
     data.update(changes)
@@ -49,7 +48,7 @@ def test_a_scene_map_loads_with_its_lanes_markings_and_replays(tmp_path):
     assert len(world.roads) == 1 and world.roads[0].one_way
     assert world.markings[0].kind == "edge" and not world.markings[0].dashed
     assert [t.kind for t in world.things] == ["pedestrian", "vehicle"]
-    assert world.car.speed == 5.0 and world.time_limit == 8.0 and world.cruise_speed == 6.0
+    assert world.car.speed == 5.0 and world.cruise_speed == 6.0
     assert world.route.length == pytest.approx(40.0)
 
 
@@ -116,11 +115,26 @@ def test_driving_against_a_one_way_lane_is_the_wrong_side():
     assert lane.lane(forward=True) is lane.path
 
 
-def test_the_run_ends_at_the_map_s_time_limit(tmp_path):
-    """A scene's run ends as a timeout when its recording ends, not after 180 s."""
+def test_a_slow_car_still_arrives_after_the_recording_ends(tmp_path):
+    """The recording is 8 s; the 99 m route takes longer. The traffic is gone by then."""
     world = load(tmp_path, scene(destination={"x": 99, "y": 0}, route=[[0, 0], [99, 0]]))
-    ending = drive_headless(world, DRIVERS["scripted"](world))
-    assert ending == "timeout" and world.time == pytest.approx(8.0)
+    assert world.things[0].present and not world.things[0].over()
+    assert drive_headless(world, DRIVERS["scripted"](world)) == "arrived"
+    assert world.time > 8.0 and world.things[0].over() and not world.things[0].present
+
+
+def test_a_car_that_never_moves_is_stopped_by_the_kill_switch(tmp_path):
+    """A stuck car's run ends as a timeout at 180 s, so nothing runs forever."""
+
+    class Parked:
+        """A driver that only brakes."""
+
+        def controls(self, car):
+            return Controls(brake=1.0)
+
+    world = load(tmp_path, scene(replays=[]))
+    assert drive_headless(world, Parked()) == "timeout"
+    assert world.time == pytest.approx(TIME_LIMIT_S)
 
 
 def test_the_scripted_driver_arrives_on_the_scene_and_names_what_it_hits(tmp_path):

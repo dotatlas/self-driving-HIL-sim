@@ -11,8 +11,9 @@ import pygame
 
 from hilsim.car import Car
 from hilsim.pacing import Pacer
+from hilsim.things import Replay
 from hilsim.view import LAYER_COLORS, MUTED, PANEL, TEXT
-from hilsim.world import World
+from hilsim.world import TIME_LIMIT_S, World
 
 BASE_FONT_PX = 18  # body text at 1080p
 BIG_FONT_PX = 40  # the speed and the card titles
@@ -70,7 +71,8 @@ def make_font(height_px: int, size: int = BASE_FONT_PX) -> pygame.font.Font:
 
 def ending_title(ending: str) -> str:
     """Return the end card's title for how a run ended."""
-    titles = {"arrived": "Arrived at the goal", "timeout": "Out of time", "stopped": "Stopped"}
+    titles = {"arrived": "Arrived at the goal", "stopped": "Stopped"}
+    titles["timeout"] = f"Gave up after {TIME_LIMIT_S:.0f} s"
     return titles.get(ending, ending[0].upper() + ending[1:])
 
 
@@ -84,7 +86,9 @@ def run_line(world: World, info: RunInfo) -> str:
     done = world.route.project((world.car.x, world.car.y))[0]
     total = world.route.length
     progress = f"{done:.0f} of {total:.0f} m ({100 * done / total:.0f}%)"
-    return f"Run {info.number} · {world.time:.1f} s · {progress}"
+    replays = [thing for thing in world.things if isinstance(thing, Replay)]
+    over = " · recording over, road now empty" if replays and replays[0].over() else ""
+    return f"Run {info.number} · {world.time:.1f} s · {progress}{over}"
 
 
 def drive_lines(car: Car) -> tuple[str, str, int, int, str]:
