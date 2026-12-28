@@ -6,10 +6,12 @@ needs protobuf (uv sync --group waymo).
 """
 
 import math
+import os
 import random
 import struct
 from collections import Counter
 from collections.abc import Callable, Iterator
+from concurrent.futures import ProcessPoolExecutor, wait
 from pathlib import Path
 
 import yaml
@@ -164,39 +166,55 @@ def scene_map(scenario, name: str) -> tuple[dict | None, str]:
     return data, ""
 
 
-def import_file(file: Path, out: Path, progress: Callable | None = None) -> Counter:
+def shard(file: Path) -> str:
+    """Return a Waymo file's short name, which its maps' names start with: validation-00000."""
+    return file.name.replace(".tfrecord", "").split("-of-")[0]
+
+
+def import_file(file: Path, out: Path) -> Counter:
     """Write each usable scene of one Waymo file into out; return how many were imported or why
-    others were skipped. progress(done, total) is called after each scene, for the window."""
+    others were skipped. The maps are written last, so a stopped import is redone next time."""
     from hilsim.waymo_scenario_pb2 import Scenario  # protobuf is needed only here
 
     out.mkdir(parents=True, exist_ok=True)
-    records = list(read_records(file))
-    shard = file.name.replace(".tfrecord", "").split("-of-")[0]  # validation-00000
     results: Counter = Counter()
-    for n, record in enumerate(records):
-        name = f"{PREFIX}{shard}-{n:03d}"
+    maps = {}
+    for n, record in enumerate(read_records(file)):
+        name = f"{PREFIX}{shard(file)}-{n:03d}"
         data, why = scene_map(Scenario.FromString(record), name)
         if data is None:
             results[why] += 1
         else:
-            text = yaml.dump(data, Dumper=DUMPER, default_flow_style=None, sort_keys=False)
-            (out / f"{name}.yaml").write_text(text, encoding="utf-8")
+            maps[name] = yaml.dump(data, Dumper=DUMPER, default_flow_style=None, sort_keys=False)
             results["imported"] += 1
-        if progress:
-            progress(n + 1, len(records))
+    for name, text in maps.items():
+        (out / f"{name}.yaml").write_text(text, encoding="utf-8")
     return results
 
 
 def waymo_files(data: Path) -> list[Path]:
-    """Return the Waymo scene files in a folder (their names hold '.tfrecord')."""
-    return sorted(p for p in data.glob("*.tfrecord*") if p.is_file())
+    """Return the Waymo scene files in a folder, without half-downloaded ones (.gstmp)."""
+    return sorted(p for p in data.glob("*.tfrecord*") if p.suffix != ".gstmp")
 
 
 def import_all(data: Path, out: Path, progress: Callable | None = None) -> Counter:
-    """Replace every imported map in out with the scenes of every Waymo file in data."""
-    for old in out.glob(f"{PREFIX}*.yaml"):
-        old.unlink()
+    """Import every Waymo file in data that has no maps in out yet, several files at once.
+
+    progress(files done, files to do) is called about 10 times a second, so the window stays
+    alive. A file that cannot be read is counted with its error, and the others go on.
+    To import everything again, delete the waymo-*.yaml maps first.
+    """
+    have = {p.stem.removeprefix(PREFIX).rsplit("-", 1)[0] for p in out.glob(f"{PREFIX}*.yaml")}
+    new = [file for file in waymo_files(data) if shard(file) not in have]
     results: Counter = Counter()
-    for file in waymo_files(data):
-        results += import_file(file, out, progress)
+    with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
+        jobs = {pool.submit(import_file, file, out): file for file in new}
+        waiting = set(jobs)
+        while waiting:
+            finished, waiting = wait(waiting, timeout=0.1)
+            for job in finished:
+                error = job.exception()
+                results += Counter([f"{jobs[job].name}: {error}"]) if error else job.result()
+            if progress:
+                progress(len(new) - len(waiting), len(new))
     return results

@@ -50,7 +50,7 @@ def import_waymo(data: Path, out: Path) -> int:
     if not waymo_files(data):
         print(f"no Waymo files in {data}: see the README's Waymo section", file=sys.stderr)
         return 1
-    results = import_all(data, out, lambda done, total: print(f"\r{done} of {total}", end=""))
+    results = import_all(data, out, lambda done, total: print(f"\r{done} of {total} files", end=""))
     print()
     for reason, count in results.most_common():
         print(f"{count:5}  {reason}")

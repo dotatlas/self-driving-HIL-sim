@@ -126,18 +126,35 @@ def test_other_objects_are_skipped():
 
 
 def test_import_all_writes_maps_the_simulator_drives(tmp_path):
-    """Imported maps replace old ones, load, and the scripted driver arrives on them."""
+    """Imported maps load, and the scripted driver arrives on them."""
     data, out = tmp_path / "data", tmp_path / "maps"
     data.mkdir(), out.mkdir()
-    (out / "waymo-old.yaml").write_text("stale", encoding="utf-8")
     write_file(data / "validation.tfrecord-00003-of-00150", [make_scenario(), make_scenario(0)])
     calls = []
     results = import_all(data, out, lambda done, total: calls.append((done, total)))
     assert results == {"imported": 1, "the Waymo car barely moves": 1}
-    assert calls == [(1, 2), (2, 2)]
+    assert calls[-1] == (1, 1)  # files done, of all the new files
     files = sorted(p.name for p in out.iterdir())
     assert files == ["waymo-validation-00003-000.yaml"]
     world = load_map(out / files[0], seed=1)
     assert world.name.startswith("waymo validation-00003-000")
     assert math.isclose(world.cruise_speed, 6.0)
     assert drive_headless(world, DRIVERS["scripted"](world)) == "arrived"
+
+
+def test_a_second_import_adds_only_new_files_and_a_bad_file_does_not_stop_it(tmp_path):
+    """Files already imported are left alone, a damaged file is reported, the rest go in."""
+    data, out = tmp_path / "data", tmp_path / "maps"
+    data.mkdir()
+    write_file(data / "validation.tfrecord-00001-of-00150", [make_scenario()])
+    assert import_all(data, out) == {"imported": 1}
+    first = out / "waymo-validation-00001-000.yaml"
+    first.write_text("untouched", encoding="utf-8")
+    write_file(data / "validation.tfrecord-00002-of-00150", [make_scenario()])
+    (data / "validation.tfrecord-00003-of-00150").write_bytes(b"cut short")
+    (data / "validation.tfrecord-00004-of-00150_.gstmp").write_bytes(b"still downloading")
+    results = import_all(data, out)
+    assert results["imported"] == 1 and sum(results.values()) == 2
+    assert any("validation.tfrecord-00003" in reason for reason in results)
+    assert first.read_text(encoding="utf-8") == "untouched"
+    assert (out / "waymo-validation-00002-000.yaml").exists()

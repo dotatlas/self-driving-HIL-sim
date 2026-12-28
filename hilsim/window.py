@@ -38,8 +38,13 @@ FPS = 60
 DIM = (80, 86, 94)  # an arrow with no more options past it, or a button not ready yet
 ROW, ROW_SELECTED = (40, 44, 50), (48, 54, 62)
 ACCENT = (76, 110, 245)  # the Start button and the selected row's bar
-SCENE_NAME_CHARS = 12  # the most a typed search keeps: enough for a shard and a scene number
+SCENE_NAME_CHARS = 16  # the most a typed search keeps: enough for "20s-00500-012"
 SETTINGS = ("map", "scene", "scripted", "trained", "seed", "speed", "start")
+
+
+def is_name_text(text: str) -> bool:
+    """Return True for a typed character that a scene's name can hold: a letter, digit, - or _."""
+    return text.isalnum() or text in ("-", "_")
 
 
 def waymo_ready() -> bool:
@@ -69,16 +74,16 @@ class Window:
         self.clock = pygame.time.Clock()
         self.set_fonts()
         self.maps = sorted(MAPS.glob("*.yaml"))  # the hand-made maps
-        self.scene_dir, self.data_dir = scenes, data
+        self.scene_dir, self.data_dir = scenes.resolve(), data
         self.load_scenes()
         self.scene_index, self.typed = 0, ""  # typed: what the owner typed to find a scene
         self.importing, self.import_message = None, ""  # (done, total) while importing
         self.map_index = (
             self.maps.index(map_file.resolve()) if map_file.resolve() in self.maps else 0
         )
-        if map_file.resolve() in [s.resolve() for s in self.scenes]:
+        if map_file.resolve() in self.scenes:
             self.map_index = len(self.maps)  # the last map choice: the Waymo scenes
-            self.scene_index = [s.resolve() for s in self.scenes].index(map_file.resolve())
+            self.scene_index = self.scenes.index(map_file.resolve())
         self.scripted = True  # the checkbox: True runs the scripted driver
         self.trained = list(TRAINED)  # names of the trained drivers
         self.trained_index = 0
@@ -147,10 +152,10 @@ class Window:
         return f"{name}  ({self.scene_index + 1} of {len(self.scenes)})"
 
     def type_scene(self, event) -> None:
-        """Add a typed letter or digit (or Backspace) and jump to the first scene that matches."""
+        """Add a typed character (or Backspace) and jump to the first scene that matches."""
         if event.key == pygame.K_BACKSPACE:
             self.typed = self.typed[:-1]
-        elif event.unicode and (event.unicode.isalnum() or event.unicode == "-"):
+        else:
             self.typed = (self.typed + event.unicode)[:SCENE_NAME_CHARS]
         names = [s.stem.removeprefix(PREFIX) for s in self.scenes]
         match = next((i for i, name in enumerate(names) if self.typed in name), None)
@@ -165,14 +170,14 @@ class Window:
         """Return the Import button's text: progress, the result, or what it is waiting for."""
         if self.importing:
             done, total = self.importing
-            return f"Importing Waymo scenes...  {done} of {total}"
+            return f"Importing Waymo scenes...  {done} of {total} files"
         if not waymo_ready():
             return "Import Waymo scenes  (needs: uv sync --group waymo)"
         files = waymo_files(self.data_dir)
         if not files:
             return "Import Waymo scenes  (put a Waymo file in data/waymo/)"
         if self.import_message:
-            return f"{self.import_message}  (press to import again)"
+            return f"{self.import_message}  (press to add new files)"
         return f"Import Waymo scenes  ({len(files)} file{'s' if len(files) > 1 else ''})"
 
     def run_import(self) -> None:
@@ -193,7 +198,7 @@ class Window:
             self.importing = None
         self.load_scenes()
         self.scene_index, self.typed = 0, ""
-        self.import_message = f"{results.get('imported', 0)} scenes imported"
+        self.import_message = f"{results.get('imported', 0)} scenes added"
 
     def settings_rows(self) -> list[tuple[str, str]]:
         """Return the settings rows: (label, value); the last row is the Start button."""
@@ -272,7 +277,7 @@ class Window:
         """Handle keys and clicks on the settings screen. The Train button does nothing yet."""
         if event.type == pygame.KEYDOWN:
             typing = SETTINGS[self.selected] == "scene" and self.on_scenes()
-            if typing and (event.key == pygame.K_BACKSPACE or event.unicode.isalnum()):
+            if typing and (event.key == pygame.K_BACKSPACE or is_name_text(event.unicode)):
                 self.type_scene(event)
             elif event.key == pygame.K_i:
                 if self.import_ready():

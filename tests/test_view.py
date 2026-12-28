@@ -473,7 +473,7 @@ def test_the_longest_scene_name_and_import_text_fit_their_boxes(tmp_path, height
     window.set_fonts()
     row = window.settings_rects()[SETTINGS.index("scene")]
     left, right = window.arrow_rects(row)
-    value = window.font.size("training_20s-00999-286  (286 of 286)")[0]
+    value = window.font.size("training_20s-00999-074  (46000 of 46000)")[0]
     label = window.font.size('waymo scene  "' + "9" * SCENE_NAME_CHARS + '"')[0]
     assert value < right.left - left.right and label < left.left - row.left
     button = window.font.size("Import Waymo scenes  (needs: uv sync --group waymo)")[0]
@@ -505,3 +505,25 @@ def test_without_protobuf_the_import_button_says_what_to_install(tmp_path, monke
     monkeypatch.setattr(hilsim.window, "waymo_ready", lambda: False)
     window = scene_window(tmp_path, scenes=0, files=1)
     assert not window.import_ready() and "uv sync --group waymo" in window.import_label()
+
+
+def test_a_full_scene_name_with_dashes_can_be_typed(tmp_path):
+    """Every character of a scene's name can be typed, so one of thousands can be found."""
+    from hilsim.window import SETTINGS
+
+    window = scene_window(tmp_path, scenes=3)
+    window.change("map", 1)
+    window.selected = SETTINGS.index("scene")
+    for ch in "00000-002":
+        window.settings_event(pygame.event.Event(pygame.KEYDOWN, key=ord(ch), unicode=ch))
+    assert window.typed == "00000-002" and window.scene_index == 2
+
+
+def test_a_scene_given_on_the_command_line_is_preselected(tmp_path):
+    """Opening the window with a scene's file puts the map and scene rows on it."""
+    from hilsim.window import Window
+
+    write_scenes(tmp_path, 3)
+    chosen = tmp_path / "waymo-validation-00000-001.yaml"
+    window = Window(chosen, seed=1, speed=1.0, scenes=tmp_path, data=tmp_path)
+    assert window.on_scenes() and window.scene_file().name == chosen.name
