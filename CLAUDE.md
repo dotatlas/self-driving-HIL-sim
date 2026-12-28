@@ -5,12 +5,12 @@ A self-driving car simulator that will use a real STM32 board as its safety comp
 - **Part A (now):** a Python simulator and a driver that learns with PyTorch, on the PC only.
 - **Part B (later):** an STM32 on a CAN bus sits between the driver and the car. It checks every command and brakes on its own when it must. The model never runs on the STM32.
 
-**Working today:** the simulator, sensors, window, Waymo scenes and a scripted driver. The firmware only echoes a CAN frame. **Not built yet:** the learned driver, training, and the safety rules.
+**Working today:** the simulator, sensors, window, Waymo scenes, a scripted planner, the tracker, the score and the learned planner's inputs. The firmware only echoes a CAN frame. **Not built yet:** the learned planner, training, and the safety rules.
 
 ## How a run flows
-map file (YAML) → `load_map` → `World` → each 0.01 s step: driver gives `Controls` (gas, brake, steering) → car moves → collisions checked → sensors read → until the car arrives, hits something, leaves the road or runs out of time.
+map file (YAML) → `load_map` → `World` → each 0.01 s step: sensors → `Estimate` (where the car thinks it is) → planner gives a path → tracker gives `Controls` (gas, brake, steering) → car moves → collisions checked → until the car arrives, hits something, leaves the road or runs out of time.
 
-The planned driver is a model that reads the sensors and route and predicts a path. A plain tracker, not learned, turns the path into `Controls`.
+Every driver is a planner plus the same tracker, which is not learned. A path is 16 points of (metres ahead, metres left, speed) seen from the car, half a second apart. A planner uses the estimate and the sensors, never the car's true position. The learned planner will read the 390 numbers from `observe.py` and be trained to raise `score.py`.
 
 ## Layout
 | Path | What it holds |
@@ -19,7 +19,9 @@ The planned driver is a model that reads the sensors and route and predicts a pa
 | `hilsim/path.py`, `geometry.py` | Polylines that roads and routes follow; 2D shape maths |
 | `hilsim/sensors.py` | Lidar, radar, GNSS, IMU and wheel speeds. A new sensor is one new subclass |
 | `hilsim/mapfile.py` | Loads and checks map files |
-| `hilsim/drivers.py`, `drive.py` | The scripted driver; the one way to drive a run, with or without the window |
+| `hilsim/estimate.py` | The car's own idea of its position, heading and speed, from its sensors |
+| `hilsim/drivers.py`, `tracker.py`, `drive.py` | `Driver` (planner + tracker) and the scripted planner; path to controls; the one way to drive a run, with or without the window |
+| `hilsim/observe.py`, `score.py` | What the learned planner sees; what a run is worth, one rule at a time |
 | `hilsim/window.py`, `start_menu.py`, `view.py`, `hud.py`, `pacing.py` | The window: its loop, start menu, map drawing, info cards and playback speed |
 | `hilsim/waymo.py` | Turns Waymo files into map files |
 | `hilsim/bus.py` | CAN bus: the C core on the PC (SIL) or a real adapter (HIL) |
