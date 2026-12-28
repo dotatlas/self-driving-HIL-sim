@@ -16,12 +16,12 @@ from hilsim.view import MUTED, PANEL, TEXT
 from hilsim.waymo import PREFIX, new_files, waymo_files
 
 ROWS = ("place", "number", "driver", "speed", "start", "import")  # top to bottom
-LABELS = {"place": "Where to drive", "driver": "Who drives", "speed": "Playback speed"}
+TITLES = {"place": "Map", "driver": "Driver", "speed": "Speed"}  # the rows of options
 MAX_SEED = 999_999
-BOX, BOX_CHOSEN = (40, 44, 50), (45, 62, 122)
+BOX = (40, 44, 50)  # a button. The chosen option is light with dark text instead
 FIELD = (14, 16, 19)  # the number box: darker than everything else, so it reads as a hole to fill
 ACCENT = (76, 110, 245)
-TITLE_PX, NUMBER_PX, NOTE_PX = 22, 28, 17  # at 1080p
+TEXT_PX, NUMBER_PX = 22, 28  # at 1080p
 
 
 def waymo_ready() -> bool:
@@ -90,18 +90,14 @@ class Menu:
         """Return the chosen driver's name."""
         return self.drivers[self.driver]
 
-    def options(self, row: str) -> list[tuple[str, str, bool]]:
-        """Return a row's options, left to right: (name, short note, can be chosen)."""
+    def options(self, row: str) -> list[tuple[str, bool]]:
+        """Return a row's options, left to right: (name, can be chosen)."""
         if row == "place":
-            count = len(self.scenes)
-            note = f"{count:,} real recordings" if count else "none imported yet"
-            ours = [(m.stem.capitalize(), "our own hand-made map", True) for m in self.maps]
-            return [*ours, ("Waymo scenes", note, count > 0)]
+            return [*((m.stem.capitalize(), True) for m in self.maps), ("Waymo", bool(self.scenes))]
         if row == "driver":
-            trained = [(name, "trained model", True) for name in self.drivers[1:]]
-            scripted = ("Scripted", "follows the route, ignores traffic", True)
-            return [scripted, *(trained or [("Trained model", "none trained yet", False)])]
-        return [("max" if s == math.inf else f"{s:g}x", "", True) for s in SPEEDS]
+            trained = [(name, True) for name in self.drivers[1:]]
+            return [("Scripted", True), *(trained or [("Trained", False)])]
+        return [("max" if s == math.inf else f"{s:g}x", True) for s in SPEEDS]
 
     def chosen(self, row: str) -> int:
         """Return which of a row's options is chosen."""
@@ -114,7 +110,7 @@ class Menu:
     def choose(self, row: str, i: int) -> None:
         """Choose a row's option i, if it exists and can be chosen."""
         options = self.options(row)
-        if not (0 <= i < len(options) and options[i][2]):
+        if not (0 <= i < len(options) and options[i][1]):
             return
         if row == "place":
             self.place, self.typed = i, None
@@ -167,16 +163,16 @@ class Menu:
         return self.new_files > 0 and waymo_ready() and self.importing is None
 
     def import_text(self) -> str:
-        """Return the import row's text: the button, its progress, or what to do first."""
+        """Return the import button's text: what it does, its progress, or why it is off."""
         if self.importing:
-            return "Importing Waymo files: {} of {} done".format(*self.importing)
+            return "Importing {} / {}".format(*self.importing)
         if self.files == 0:
-            return "To add Waymo scenes, put a Waymo file in data/waymo/"
+            return "No files"
         if self.new_files == 0:
-            return f"All {self.files} Waymo files are imported"
+            return "All imported"
         if not waymo_ready():
-            return "To import the Waymo files, first run: uv sync --group waymo"
-        return f"Import {self.new_files} new Waymo file{'s' if self.new_files > 1 else ''}"
+            return "Run: uv sync --group waymo"
+        return f"Import {self.new_files}"
 
     def run_import(self) -> None:
         """Turn the new Waymo files into scenes, drawing the progress."""
@@ -211,7 +207,7 @@ class Menu:
                 step = -1 if event.key == pygame.K_LEFT else 1
                 if self.focus == "number":
                     self.step_number(step)
-                elif self.focus in LABELS:
+                elif self.focus in TITLES:
                     self.choose(self.focus, self.chosen(self.focus) + step)
             elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                 return self.press("import" if self.focus == "import" else "start")
@@ -244,22 +240,23 @@ class Menu:
     def rects(self) -> dict[tuple[str, int], pygame.Rect]:
         """Return where every button is, by (row, option). Drawing and clicks share it."""
         px = self.px
-        left = (self.screen.get_width() - px(1000)) // 2 + px(200)  # the labels sit left of it
-        width, gap = px(800), px(12)
+        left = (self.screen.get_width() - px(960)) // 2 + px(160)  # the titles sit left of it
+        width, height, gap = px(800), px(60), px(12)
+        top = {row: px(260 + 88 * i) for i, row in enumerate(ROWS)}
         rects = {}
-        for row, top, height in (("place", 230, 84), ("driver", 484, 84), ("speed", 604, 52)):
+        for row in TITLES:
             count = len(self.options(row))
             each = (width - gap * (count - 1)) // count
             for i in range(count):
-                rects[row, i] = pygame.Rect(left + i * (each + gap), px(top), each, px(height))
-        rects["number", 0] = pygame.Rect(left, px(350), px(190), px(60))
-        rects["number", -1] = pygame.Rect(left + px(484), px(350), px(152), px(60))
-        rects["number", 1] = pygame.Rect(left + px(648), px(350), px(152), px(60))
-        rects["start", 0] = pygame.Rect(left, px(700), width, px(68))
-        rects["import", 0] = pygame.Rect(left, px(800), width, px(52))
+                rects[row, i] = pygame.Rect(left + i * (each + gap), top[row], each, height)
+        rects["number", 0] = pygame.Rect(left, top["number"], px(190), height)
+        rects["number", -1] = pygame.Rect(left + px(564), top["number"], px(112), height)
+        rects["number", 1] = pygame.Rect(left + px(688), top["number"], px(112), height)
+        rects["start", 0] = pygame.Rect(left, top["start"], width, height)
+        rects["import", 0] = pygame.Rect(left, top["import"], width, height)
         return rects
 
-    def write(self, text: str, size: int, color, **place) -> pygame.Rect:
+    def write(self, text: str, color, size: int = TEXT_PX, **place) -> pygame.Rect:
         """Write text at a 1080p font size, placed like a Rect (midleft=..., center=...)."""
         key = (self.screen.get_height(), size)
         if key not in self.fonts:  # loading a font is slow, so each size is loaded once
@@ -268,77 +265,44 @@ class Menu:
         return self.screen.blit(image, image.get_rect(**place))
 
     def draw(self) -> None:
-        """Draw the whole menu."""
+        """Draw the whole menu: a title for each row, then its buttons."""
         px, rects = self.px, self.rects()
         self.screen.fill(PANEL[:3])
-        label_x = rects["start", 0].left - px(200)
-        self.write("New run", BIG_FONT_PX, TEXT, topleft=(label_x, px(140)))
-        for row, label in LABELS.items():
-            self.write(label, NOTE_PX, TEXT, midleft=(label_x, rects[row, 0].centery))
-            for i, (name, note, enabled) in enumerate(self.options(row)):
-                self.draw_option(rects[row, i], name, note, enabled, i == self.chosen(row))
-        self.draw_number(rects, label_x)
-        ready = self.typed != ""
-        pygame.draw.rect(self.screen, ACCENT if ready else BOX, rects["start", 0])
-        text = "Start run" if ready else "Type a number to start"
-        self.write(text, TITLE_PX, TEXT if ready else MUTED, center=rects["start", 0].center)
-        button = rects["import", 0]
-        if self.import_ready():
-            pygame.draw.rect(self.screen, BOX, button)
-            self.write(self.import_text(), NOTE_PX, TEXT, center=button.center)
-        else:
-            self.write(self.import_text(), NOTE_PX, MUTED, midleft=button.midleft)
-        hint = "Keyboard: arrows move and change, Enter starts, Q quits"
-        self.write(hint, NOTE_PX, MUTED, topleft=(button.left, button.bottom + px(16)))
-        focus = (self.focus, self.chosen(self.focus) if self.focus in LABELS else 0)
+        title_x = rects["start", 0].left - px(160)
+        self.write("New run", TEXT, BIG_FONT_PX, topleft=(title_x, px(160)))
+        number = "Scene" if self.on_scenes() else "Seed"
+        for row, title in {**TITLES, "number": number, "import": "Waymo files"}.items():
+            self.write(title, MUTED, midleft=(title_x, rects[row, 0].centery))
+        for row in TITLES:
+            for i, (name, enabled) in enumerate(self.options(row)):
+                self.draw_button(rects[row, i], name, enabled, i == self.chosen(row))
+        self.draw_number(rects)
+        self.draw_button(rects["start", 0], "Start", self.typed != "", fill=ACCENT)
+        self.draw_button(rects["import", 0], self.import_text(), self.import_ready())
         if self.focus != "import" or self.import_ready():
-            ring = rects[focus].inflate(px(8), px(8))
+            option = self.chosen(self.focus) if self.focus in TITLES else 0
+            ring = rects[self.focus, option].inflate(px(10), px(10))
             pygame.draw.rect(self.screen, TEXT, ring, max(1, px(2)))
 
-    def draw_option(self, box: pygame.Rect, name: str, note: str, enabled: bool, on: bool) -> None:
-        """Draw one option. The chosen one is filled; options with a note also get a round mark."""
-        px = self.px
-        if enabled:
-            pygame.draw.rect(self.screen, BOX_CHOSEN if on else BOX, box)
-        else:
-            pygame.draw.rect(self.screen, BOX, box, max(1, px(2)))  # only an outline: not ready
-        ink = TEXT if enabled else MUTED
-        if not note:
-            self.write(name, NOTE_PX, ink, center=box.center)
+    def draw_button(self, box: pygame.Rect, text: str, enabled: bool, chosen=False, fill=BOX):
+        """Draw a button: filled, light when chosen, or only an outline when it is off."""
+        if not enabled:
+            pygame.draw.rect(self.screen, BOX, box, max(1, self.px(2)))
+            self.write(text, MUTED, center=box.center)
             return
-        if enabled:
-            mark = (box.left + px(26), box.top + px(28))
-            pygame.draw.circle(self.screen, TEXT, mark, px(9), max(1, px(2)))
-            if on:
-                pygame.draw.circle(self.screen, TEXT, mark, px(5))
-        left = box.left + px(50)
-        self.write(name, TITLE_PX, ink, midleft=(left, box.top + px(28)))
-        note_ink = TEXT if on else MUTED
-        self.write(note, NOTE_PX, note_ink, midleft=(left, box.top + px(58)))
+        pygame.draw.rect(self.screen, TEXT if chosen else fill, box)
+        self.write(text, PANEL[:3] if chosen else TEXT, center=box.center)
 
-    def draw_number(self, rects, label_x: int) -> None:
-        """Draw the number box with its typing cursor, Previous and Next, and what to type."""
+    def draw_number(self, rects) -> None:
+        """Draw the number box with its typing cursor, how many scenes there are, Prev and Next."""
         px, box, (low, high) = self.px, rects["number", 0], self.limits()
-        label = "Scene number" if self.on_scenes() else "Traffic seed"
-        self.write(label, NOTE_PX, TEXT, midleft=(label_x, box.centery))
         pygame.draw.rect(self.screen, FIELD, box)
         pygame.draw.rect(self.screen, ACCENT, box, max(1, px(2)))
         text = str(self.number()) if self.typed is None else self.typed
-        end = self.write(text, NUMBER_PX, TEXT, midleft=(box.left + px(16), box.centery)).right
+        end = self.write(text, TEXT, NUMBER_PX, midleft=(box.left + px(16), box.centery)).right
         cursor = pygame.Rect(end + px(4), box.centery - px(16), max(1, px(2)), px(32))
         pygame.draw.rect(self.screen, TEXT, cursor)
         if self.on_scenes():
-            total = (box.right + px(16), box.centery)
-            self.write(f"of {high:,}", TITLE_PX, MUTED, midleft=total)
-        for step, name in ((-1, "Previous"), (1, "Next")):
-            button, possible = rects["number", step], low <= self.number() + step <= high
-            pygame.draw.rect(self.screen, BOX, button, 0 if possible else max(1, px(2)))
-            self.write(name, NOTE_PX, TEXT if possible else MUTED, center=button.center)
-        self.write(self.number_help(), NOTE_PX, MUTED, topleft=(box.left, box.bottom + px(14)))
-
-    def number_help(self) -> str:
-        """Return the line under the number box: what to type and what it does."""
-        if self.on_scenes():
-            name = self.map_file().stem.removeprefix(PREFIX)
-            return f"Type a number from 1 to {len(self.scenes):,}. This is {name}"
-        return "Type any number. Each one puts the people and cars in other places"
+            self.write(f"/ {high:,}", MUTED, midleft=(box.right + px(16), box.centery))
+        for step, name in ((-1, "Prev"), (1, "Next")):
+            self.draw_button(rects["number", step], name, low <= self.number() + step <= high)

@@ -12,7 +12,7 @@ The Waymo data is not in this repo: its license does not allow sharing it. To us
    gcloud storage cp gs://waymo_open_dataset_motion_v_1_3_1/uncompressed/scenario/validation/validation.tfrecord-00000-of-00150 data/waymo/
    ```
 3. Run `uv sync --group waymo`.
-4. Start the window (`uv run python -m hilsim drive --render`) and press **Import new Waymo files**. The scenes are saved as maps in `maps/local/`. Then pick **Waymo scenes** and type a scene number.
+4. Start the window (`uv run python -m hilsim drive --render`) and press **Import**. The scenes are saved as maps in `maps/local/`. Then pick **Waymo** and type a scene number.
 
 Without the window: `uv run --group waymo python -m hilsim import-waymo`.
 

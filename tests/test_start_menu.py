@@ -88,13 +88,13 @@ def test_the_town_and_the_scenes_keep_their_own_number(tmp_path):
     assert (menu.seed, menu.scene) == (42, 3) and not menu.on_scenes()
 
 
-def test_options_that_are_not_ready_say_why_and_cannot_be_chosen(tmp_path):
-    """With no scenes and no trained model, both are shown with the reason and do nothing."""
+def test_options_that_are_not_ready_cannot_be_chosen(tmp_path):
+    """With no scenes and no trained model, both are shown switched off and do nothing."""
     menu = open_window(tmp_path).menu
     click(menu, "place", 1), click(menu, "driver", 1)
     assert not menu.on_scenes() and menu.driver_name() == "scripted"
-    assert menu.options("place")[1] == ("Waymo scenes", "none imported yet", False)
-    assert menu.options("driver")[1] == ("Trained model", "none trained yet", False)
+    assert menu.options("place")[1] == ("Waymo", False)
+    assert menu.options("driver")[1] == ("Trained", False)
 
 
 def test_the_keyboard_reaches_every_row(tmp_path):
@@ -111,21 +111,21 @@ def test_the_keyboard_reaches_every_row(tmp_path):
 def test_import_says_what_is_missing_then_adds_the_scenes(tmp_path, monkeypatch):
     """The import row names the next step, imports new files, and the scenes can be chosen."""
     menu = open_window(tmp_path).menu
-    assert "data/waymo/" in menu.import_text() and not menu.import_ready()
+    assert menu.import_text() == "No files" and not menu.import_ready()
     menu = open_window(tmp_path / "with", files=2).menu
-    assert menu.import_text() == "Import 2 new Waymo files"
+    assert menu.import_text() == "Import 2"
     monkeypatch.setattr(hilsim.start_menu, "waymo_ready", lambda: False)
     assert "uv sync --group waymo" in menu.import_text() and not menu.import_ready()
     monkeypatch.setattr(hilsim.start_menu, "waymo_ready", lambda: True)
 
     def fake_import(data, out, progress):
         progress(1, 2)
-        assert menu.import_text() == "Importing Waymo files: 1 of 2 done"
+        assert menu.import_text() == "Importing 1 / 2"
         write_scenes(out, 3)
 
     monkeypatch.setattr(hilsim.waymo, "import_all", fake_import)
     click(menu, "import")
-    assert menu.options("place")[1][1:] == ("3 real recordings", True)
+    assert menu.options("place")[1] == ("Waymo", True) and len(menu.scenes) == 3
 
 
 def test_a_scene_given_on_the_command_line_is_chosen(tmp_path):
@@ -138,36 +138,32 @@ def test_a_scene_given_on_the_command_line_is_chosen(tmp_path):
 
 @pytest.mark.parametrize("size", [(1920, 1080), (3840, 2160), (1600, 900), (1280, 960)])
 def test_the_longest_texts_stay_inside_their_boxes(tmp_path, size, monkeypatch):
-    """At every size, worst-case names and numbers fit their box and the window."""
-    window = open_window(tmp_path, scenes=1)
-    menu = window.menu
+    """At every size, each button holds its longest text and nothing leaves the window."""
+    menu = open_window(tmp_path, scenes=1, files=1).menu
+    monkeypatch.setattr(hilsim.start_menu, "waymo_ready", lambda: False)  # the longest import text
     menu.screen = pygame.display.set_mode(size)
     menu.scenes = [tmp_path / "waymo-training_20s-00999-074.yaml"] * 46_000
     menu.place, menu.scene = len(menu.maps), 46_000
-    drawn = []
+    drawn = {}
     write = menu.write
     monkeypatch.setattr(
-        menu, "write", lambda text, *a, **k: drawn.append((text, write(text, *a, **k)))
+        menu, "write", lambda text, *a, **k: drawn.setdefault(text, write(text, *a, **k))
     )
-    monkeypatch.setattr(menu, "draw_number", lambda rects, x: None)
     menu.draw()
-    buttons, screen = menu.rects(), menu.screen.get_rect()
-    for row in ("place", "driver", "speed"):
-        for i, (name, note, _) in enumerate(menu.options(row)):
-            for text, rect in drawn:
-                if text in (name, note) and text and rect.colliderect(buttons[row, i]):
-                    assert buttons[row, i].contains(rect), text
-    assert all(screen.contains(rect) for _, rect in drawn)
-    assert all(screen.contains(rect) for rect in buttons.values())
-    monkeypatch.undo()
-    font = hilsim.start_menu.make_font(size[1], hilsim.start_menu.NUMBER_PX)
-    assert font.size("999999")[0] + 2 * menu.px(16) < buttons["number", 0].width
-    total = hilsim.start_menu.make_font(size[1], hilsim.start_menu.TITLE_PX).size("of 46,000")[0]
-    assert buttons["number", 0].right + menu.px(16) + total < buttons["number", -1].left
-    help_width = hilsim.start_menu.make_font(size[1], hilsim.start_menu.NOTE_PX).size(
-        menu.number_help()
-    )[0]
-    assert help_width < buttons["start", 0].width
+    rects, screen = menu.rects(), menu.screen.get_rect()
+    inside = {
+        (row, i): name
+        for row in ("place", "driver", "speed")
+        for i, (name, _) in enumerate(menu.options(row))
+    }
+    inside |= {("number", 0): "46000", ("number", -1): "Prev", ("number", 1): "Next"}
+    inside |= {("start", 0): "Start", ("import", 0): "Run: uv sync --group waymo"}
+    for key, text in inside.items():
+        assert rects[key].contains(drawn[text]), text
+    assert rects["number", 0].right < drawn["/ 46,000"].left
+    assert drawn["/ 46,000"].right < rects["number", -1].left
+    assert drawn["Waymo files"].right < rects["import", 0].left
+    assert all(screen.contains(rect) for rect in [*rects.values(), *drawn.values()])
 
 
 @pytest.mark.parametrize("numlock", [True, False])
