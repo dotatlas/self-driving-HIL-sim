@@ -40,3 +40,7 @@ learn = [
     "stable-baselines3==2.9.2",
     "torch==2.15.0",
 ]
+waymo = [
+    "grpcio-tools==1.86.1",
+    "protobuf==7.37.1",
+]
