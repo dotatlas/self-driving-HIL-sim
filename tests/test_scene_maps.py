@@ -155,3 +155,33 @@ def test_a_corner_in_a_lane_whose_centre_line_is_far_from_the_car_is_on_the_road
     crossing = Road(Path([(4, -10), (4, 10)]), 3.7, one_way=True)
     world = World([behind, crossing], [], Car(0, 0, 0), behind.path, (-9, 0))
     assert not world.check().off_road
+
+
+def test_a_short_slip_off_the_road_is_forgiven_and_a_long_one_ends_the_run(tmp_path):
+    """Off the lanes with no sidewalk there, the car has 2 s to get back; back on, it restarts."""
+    world = load(
+        tmp_path, scene(replays=[], start={"x": 0, "y": 1.5, "heading": 0}, sidewalk_width=0)
+    )
+
+    class Parked:
+        """A driver that only brakes, so the test alone moves the car."""
+
+        def controls(self, car):
+            return Controls(brake=1.0)
+
+    assert world.check().off_road and not world.check().on_sidewalk
+    assert [drive_step(world, Parked()) for _ in range(150)] == [None] * 150
+    assert world.off_road_s == pytest.approx(1.5)
+    world.car.y = 0.0
+    assert drive_step(world, Parked()) is None and world.off_road_s == 0.0
+    world.car.y = 1.5
+    endings = [drive_step(world, Parked()) for _ in range(200)]
+    assert endings == [None] * 199 + ["left the road"]
+
+
+def test_the_sidewalk_ends_the_run_at_once(tmp_path):
+    """The same slip onto a sidewalk is not forgiven: people walk there."""
+    data = scene(replays=[], start={"x": 0, "y": 1.5, "heading": 0}, sidewalk_width=2.0)
+    world = load(tmp_path, data)
+    assert world.check().on_sidewalk
+    assert drive_step(world, DRIVERS["scripted"](world)) == "drove on the sidewalk"

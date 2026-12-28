@@ -284,10 +284,10 @@ def draw_keys_card(surface, font, big, center) -> None:
     draw_card(surface, font, big, "Keys", TEXT, lines, center, table=True)
 
 
-def draw_paused(surface, font, big, center_top: tuple[int, int]) -> None:
-    """Draw the pause sign at the top centre."""
-    title = big.render("PAUSED", True, TEXT)
-    hint = font.render("Space resumes", True, MUTED)
+def draw_sign(surface, font, big, center_top: tuple[int, int], title: str, hint: str, color=TEXT):
+    """Draw a sign at the top centre: PAUSED, or the off-road countdown."""
+    title = big.render(title, True, color)
+    hint = font.render(hint, True, TEXT)
     line = font.get_linesize()
     rect = pygame.Rect(
         0,

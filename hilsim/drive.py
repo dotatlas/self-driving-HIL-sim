@@ -1,13 +1,13 @@
 """One way to drive a run, shared by the window, the headless command and the picture script.
 
-shortcut: a run ends on arrival, a hit, leaving the road or a time limit; the owner derives
-what a run is and how it is scored in A4 (D15, D18).
+shortcut: a run ends on arrival, a hit, the sidewalk, 2 s off the road or a time limit;
+the owner derives what a run is and how it is scored in A4 (D15, D18).
 """
 
 from collections.abc import Callable
 
 from hilsim.drivers import ScriptedDriver
-from hilsim.world import TIME_LIMIT_S, World
+from hilsim.world import OFF_ROAD_LIMIT_S, TIME_LIMIT_S, World
 
 DT = 0.01  # s per tick (D10)
 DRIVERS: dict[str, Callable] = {
@@ -23,7 +23,9 @@ def drive_step(world: World, driver) -> str | None:
     world.sense()
     if result.hit is not None:
         return f"hit a {getattr(result.hit, 'kind', type(result.hit).__name__.lower())}"
-    if result.off_road:
+    if result.on_sidewalk:
+        return "drove on the sidewalk"
+    if world.off_road_s >= OFF_ROAD_LIMIT_S - 1e-9:
         return "left the road"
     if result.arrived:
         return "arrived"

@@ -10,6 +10,7 @@ from hilsim.path import Path
 from hilsim.things import Thing
 
 ARRIVAL_RADIUS = 4.0  # m from the destination
+OFF_ROAD_LIMIT_S = 2.0  # a run ends after this long off the road without a break
 TIME_LIMIT_S = 180.0  # a kill switch for a car that is stuck, far longer than any run needs
 
 
@@ -54,9 +55,9 @@ class Road:
             return self.path.offset(-side)
         return Path(self.path.offset(side).points[::-1])
 
-    def contains(self, p: Point) -> bool:
-        """Return True when p is within half the road's width of its centre line."""
-        half = self.width / 2
+    def contains(self, p: Point, beside: float = 0.0) -> bool:
+        """Return True when p is on the road, or within `beside` metres of its side."""
+        half = self.width / 2 + beside
         return self.near(p, half) and self.path.project(p)[1] <= half
 
 
@@ -75,6 +76,7 @@ class StepResult:
 
     hit: Thing | None  # the first thing the car touches, if any
     off_road: bool  # a corner of the car is outside every road
+    on_sidewalk: bool  # one of those corners is on a road's sidewalk
     arrived: bool  # the car is within ARRIVAL_RADIUS of the destination
     progress: float  # m along the route to the car's nearest point on it
     lane_offset: float  # m from the route (the centre of the car's lane), + to the left
@@ -90,11 +92,12 @@ class World:
     car: Car
     route: Path
     destination: Point
-    sidewalk_width: float = 2.0  # drawn beside each road; driving on it counts as off road
+    sidewalk_width: float = 2.0  # beside each road; driving on it ends the run at once
     name: str = ""
     markings: list[Marking] = field(default_factory=list)
     cruise_speed: float = 8.0  # m/s the scripted driver holds on this map
     time: float = 0.0  # s of simulated time
+    off_road_s: float = 0.0  # s off the road without a break; back on the road it is 0 again
     steps: int = 0  # steps taken; sensors count their update periods in steps
     noise: random.Random = field(default_factory=lambda: random.Random(0))  # sensor noise only
 
@@ -105,7 +108,9 @@ class World:
             thing.step(dt)
         self.time += dt
         self.steps += 1
-        return self.check()
+        result = self.check()
+        self.off_road_s = self.off_road_s + dt if result.off_road else 0.0
+        return result
 
     def sense(self) -> dict:
         """Return every sensor's latest reading by name. Call it after step(); it moves nothing."""
@@ -119,12 +124,18 @@ class World:
         )
         reach = math.hypot(self.car.params.length, self.car.params.width) / 2  # centre to corner
         here = (self.car.x, self.car.y)
+        reach += self.sidewalk_width
         nearby = [road for road in self.roads if road.near(here, road.width / 2 + reach)]
-        off_road = not all(any(road.contains(c) for road in nearby) for c in corners)
+        outside = [c for c in corners if not any(road.contains(c) for road in nearby)]
+        walk = self.sidewalk_width
+        on_sidewalk = walk > 0 and any(r.contains(c, walk) for r in nearby for c in outside)
         position = (self.car.x, self.car.y)
         arrived = math.dist(position, self.destination) <= ARRIVAL_RADIUS
         progress, lane_offset = self.route.locate(position)
-        return StepResult(hit, off_road, arrived, progress, lane_offset, self.wrong_side())
+        wrong_side = self.wrong_side()
+        return StepResult(
+            hit, bool(outside), on_sidewalk, arrived, progress, lane_offset, wrong_side
+        )
 
     def wrong_side(self) -> bool:
         """Return True when the car is on the oncoming side of the road nearest to it.

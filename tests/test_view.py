@@ -211,10 +211,10 @@ def test_the_window_draws_the_menu_and_a_run_without_a_screen(tmp_path):
         window.advance(1 / 60)
         window.draw_run()
     assert window.world.time > 0 and window.info.number == 1
-    window.world.car.x = 1e6  # far off the road: the run ends
+    window.world.car.y = -4.0  # over the kerb: the run ends
     window.advance(1 / 60)
     window.draw_run()
-    assert window.info.ending == "left the road"
+    assert window.info.ending == "drove on the sidewalk"
     pygame.image.save(window.screen, tmp_path / "frame.png")
 
 
@@ -350,3 +350,18 @@ def test_only_things_near_the_car_get_a_tag(world):
     near = pygame.Surface((1920, 1080))
     draw_world(near, world, camera, {}, layers, font)
     assert count(near, TEXT) > count(far, TEXT)
+
+
+def test_the_window_shows_the_off_road_countdown(monkeypatch):
+    """Off the road, a sign says so and counts down; back on the road it is gone."""
+    import hilsim.window
+
+    signs = []
+    monkeypatch.setattr(hilsim.window, "draw_sign", lambda *args: signs.append(args[4:6]))
+    window = hilsim.window.Window(TOWN, seed=1, speed=1.0)
+    window.start_run()
+    window.world.off_road_s = 0.6
+    window.draw_run()
+    window.world.off_road_s = 0.0
+    window.draw_run()
+    assert signs == [("OFF THE ROAD", "the run ends in 1.4 s")]

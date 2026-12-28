@@ -13,21 +13,23 @@ from hilsim.drive import DRIVERS, TRAINED, drive_step  # noqa: E402
 from hilsim.hud import (  # noqa: E402
     BIG_FONT_PX,
     DETAILS_WIDTH,
+    NEUTRAL,
     RunInfo,
     draw_details,
     draw_drive_card,
     draw_end_card,
     draw_keys_card,
     draw_legend,
-    draw_paused,
     draw_playback,
     draw_run_line,
+    draw_sign,
     make_font,
 )
 from hilsim.mapfile import load_map  # noqa: E402
 from hilsim.pacing import Pacer  # noqa: E402
 from hilsim.start_menu import Menu, digit  # noqa: E402
 from hilsim.view import LAYERS, Camera, draw_world, load_sprites  # noqa: E402
+from hilsim.world import OFF_ROAD_LIMIT_S  # noqa: E402
 
 REPO = FilePath(__file__).resolve().parent.parent
 MAPS = REPO / "maps"
@@ -180,6 +182,11 @@ class Window:
                 self.screen, self.font, self.big_font, self.world, self.info.ending, above_car
             )
         elif self.pacer.paused:
-            draw_paused(self.screen, self.font, self.big_font, (middle[0], margin))
+            top = (middle[0], margin)
+            draw_sign(self.screen, self.font, self.big_font, top, "PAUSED", "Space resumes")
+        elif self.world.off_road_s > 0:
+            top, left = (middle[0], margin), max(0.0, OFF_ROAD_LIMIT_S - self.world.off_road_s)
+            hint = f"the run ends in {left:.1f} s"
+            draw_sign(self.screen, self.font, self.big_font, top, "OFF THE ROAD", hint, NEUTRAL)
         if self.show_keys:
             draw_keys_card(self.screen, self.font, self.big_font, middle)
