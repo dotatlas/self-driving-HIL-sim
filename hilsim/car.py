@@ -21,6 +21,7 @@ class CarParams:
     rolling_drag: float = 0.3  # m/s^2 while moving
     max_steer: float = 0.6  # rad of front wheel angle
     steer_rate: float = 0.6  # rad/s the front wheel can turn
+    max_side_accel: float = 8.0  # m/s^2 the tyres hold in a turn, the same as at full brake
 
 
 @dataclass(frozen=True)
@@ -88,7 +89,10 @@ class Car:
         target = clamp(controls.steering, -p.max_steer, p.max_steer)
         self.steer += clamp(target - self.steer, -p.steer_rate * dt, p.steer_rate * dt)
 
-        self.yaw_rate = self.speed * math.tan(self.steer) / p.wheelbase
+        # Speed x yaw rate is the sideways pull. Past what the tyres hold, the car runs wide.
+        # shortcut: braking does not use up any of it; share it once the ECU brakes in turns.
+        limit = p.max_side_accel / self.speed if self.speed > 0 else 0.0
+        self.yaw_rate = clamp(self.speed * math.tan(self.steer) / p.wheelbase, -limit, limit)
         pose = (self.x, self.y, self.heading)
         self.x, self.y, self.heading = roll(pose, self.speed * dt, self.yaw_rate * dt, p.rear_axle)
         self.odometer += self.speed * dt

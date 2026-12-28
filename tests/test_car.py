@@ -67,6 +67,26 @@ def test_the_rear_axle_goes_where_the_nose_points():
     assert math.atan2(car.y, car.x) > 10 * car.heading
 
 
+def test_the_tyres_limit_how_hard_a_fast_car_turns():
+    """At 20 m/s with the wheel hard over the car slides wide: a 50 m radius, not 4 m."""
+    params = CarParams()
+    car = Car(0, 0, 0, speed=20, steer=params.max_steer)
+    car.step(Controls(gas=1, steering=params.max_steer), DT)
+    assert car.speed * car.yaw_rate == pytest.approx(params.max_side_accel)
+    assert car.speed / car.yaw_rate == pytest.approx(50, rel=0.02)
+    car.steer = -params.max_steer
+    car.step(Controls(gas=1, steering=-params.max_steer), DT)
+    assert car.speed * car.yaw_rate == pytest.approx(-params.max_side_accel)
+
+
+def test_the_tyres_do_not_limit_a_slow_car():
+    """At 5 m/s the tightest turn pulls 6 m/s^2 sideways, which the tyres hold."""
+    params = CarParams()
+    car = Car(0, 0, 0, speed=5, steer=params.max_steer)
+    car.step(Controls(gas=0.3, steering=params.max_steer), DT)
+    assert car.speed / car.yaw_rate == pytest.approx(params.wheelbase / math.tan(params.max_steer))
+
+
 def test_a_stopped_car_does_not_turn():
     """Steering a stopped car changes the wheel angle, not the heading."""
     car = Car(0, 0, 0)
