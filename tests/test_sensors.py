@@ -26,7 +26,17 @@ def test_lidar_measures_the_near_face_and_max_range_when_clear():
     """A box 15 m ahead (2 m long) reads about 14 m; a beam to the side reads the max range."""
     distances = make_world([Obstacle(15, 0, 0, 2, 2)]).sense()["lidar"]["distances"]
     assert distances[0] == pytest.approx(14, abs=0.15)
-    assert distances[9] == Lidar().max_range
+    assert distances[Lidar().beams // 4] == Lidar().max_range
+
+
+def test_lidar_never_misses_a_person_10_m_away():
+    """Whatever the direction, at least one beam lands on them: none stands between two beams."""
+    for degrees in range(0, 360, 7):
+        a = math.radians(degrees + 0.5)
+        x, y = 10 * math.cos(a), 10 * math.sin(a)
+        walker = Pedestrian.on_path(Path([(x, y), (x + 1, y)]), speed=0)
+        distances = make_world([walker]).sense()["lidar"]["distances"]
+        assert min(distances) < 11, f"missed at {degrees} degrees"
 
 
 def test_lidar_beams_turn_with_the_car():

@@ -94,7 +94,7 @@ class Lidar(Sensor):
 
     name: str = "lidar"
     period_steps: int = 10  # 10 Hz, like a spinning lidar
-    beams: int = 36
+    beams: int = 180  # one every 2 degrees: a person 10 m away is never between two beams
     max_range: float = 50.0
     noise: float = 0.03  # m, standard deviation
 
