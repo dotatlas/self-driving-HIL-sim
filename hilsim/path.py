@@ -4,6 +4,7 @@ Roads are built from pieces of length and curl (from_pieces), as road formats li
 """
 
 import math
+from bisect import bisect_left
 from dataclasses import dataclass, field
 
 from hilsim.geometry import Point, project_on_segment
@@ -85,13 +86,11 @@ class Path:
     def at(self, along: float) -> tuple[float, float, float]:
         """Return (x, y, heading) at a distance along the path, clamped to its two ends."""
         along = min(self.length, max(0.0, along))
-        for i in range(len(self.points) - 1):
-            seg_length = self.starts[i + 1] - self.starts[i]
-            if along <= self.starts[i + 1] or i == len(self.points) - 2:
-                (ax, ay), (bx, by) = self.points[i], self.points[i + 1]
-                t = 0.0 if seg_length == 0 else (along - self.starts[i]) / seg_length
-                return ax + t * (bx - ax), ay + t * (by - ay), math.atan2(by - ay, bx - ax)
-        raise ValueError("a path needs at least 2 points")
+        i = max(0, bisect_left(self.starts, along) - 1)  # the segment that holds this distance
+        (ax, ay), (bx, by) = self.points[i], self.points[i + 1]
+        seg_length = self.starts[i + 1] - self.starts[i]
+        t = 0.0 if seg_length == 0 else (along - self.starts[i]) / seg_length
+        return ax + t * (bx - ax), ay + t * (by - ay), math.atan2(by - ay, bx - ax)
 
     def project(self, p: Point) -> tuple[float, float]:
         """Return (distance along, distance sideways) of the path's point nearest to p."""
