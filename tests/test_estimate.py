@@ -119,11 +119,15 @@ def drive_errors(seed: int) -> tuple[list[float], float, float]:
     return position, heading, speed
 
 
-def test_the_estimate_stays_close_on_whole_drives():
-    """Over 20 seeds: position within 0.4 m RMS and 1 m at worst, heading 2 deg, speed 0.2 m/s."""
-    for seed in range(1, 21):
-        position, heading, speed = drive_errors(seed)
-        rms = math.sqrt(sum(e * e for e in position) / len(position))
-        assert rms <= 0.4 and max(position) <= 1.0, f"seed {seed}: {rms:.2f}, {max(position):.2f}"
-        assert math.degrees(heading) <= 2 and speed <= 0.2, f"seed {seed}"
-    assert drive_errors(1) == drive_errors(1)  # the same seed gives the same estimate
+@pytest.mark.parametrize("seed", range(1, 21))
+def test_the_estimate_stays_close_on_whole_drives(seed):
+    """For 20 seeds: position within 0.4 m RMS and 1 m at worst, heading 2 deg, speed 0.2 m/s."""
+    position, heading, speed = drive_errors(seed)
+    rms = math.sqrt(sum(e * e for e in position) / len(position))
+    assert rms <= 0.4 and max(position) <= 1.0, f"{rms:.2f} m RMS, {max(position):.2f} m at worst"
+    assert math.degrees(heading) <= 2 and speed <= 0.2
+
+
+def test_the_same_seed_gives_the_same_estimate():
+    """Two drives with one seed have exactly the same errors, step for step."""
+    assert drive_errors(1) == drive_errors(1)
