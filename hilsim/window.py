@@ -25,7 +25,7 @@ from hilsim.hud import (  # noqa: E402
     draw_sign,
     make_font,
 )
-from hilsim.mapfile import load_map  # noqa: E402
+from hilsim.mapfile import MapError, load_map  # noqa: E402
 from hilsim.pacing import Pacer  # noqa: E402
 from hilsim.start_menu import Menu, digit  # noqa: E402
 from hilsim.view import LAYERS, Camera, draw_world, load_sprites  # noqa: E402
@@ -100,11 +100,18 @@ class Window:
     # --- the run ---
 
     def start_run(self) -> None:
-        """Load the menu's map with its seed and start a run with its driver."""
+        """Load the menu's map with its seed and start a run with its driver.
+
+        When the map cannot be loaded, the menu opens and says why.
+        """
+        try:
+            self.world = load_map(self.menu.map_file(), self.menu.seed)
+        except MapError as error:
+            self.menu.problem, self.in_menu = str(error), True
+            return
         if self.info.ending:
             self.info.history.append(self.info.ending)
         self.info = RunInfo(self.info.number + 1, None, self.info.history)
-        self.world = load_map(self.menu.map_file(), self.menu.seed)
         self.driver = {**DRIVERS, **TRAINED}[self.menu.driver_name()](self.world)
         width, height = self.screen.get_size()
         self.camera = Camera(width, height, zoom=8.0 * height / 1080)  # same view at 1080p and 4K

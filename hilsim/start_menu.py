@@ -10,7 +10,7 @@ from pathlib import Path
 import pygame
 
 from hilsim.drive import TRAINED
-from hilsim.hud import BIG_FONT_PX, make_font
+from hilsim.hud import BAD, BIG_FONT_PX, make_font
 from hilsim.pacing import SPEEDS, Pacer
 from hilsim.view import MUTED, PANEL, TEXT
 from hilsim.waymo import PREFIX, new_files, waymo_files
@@ -59,6 +59,7 @@ class Menu:
         self.typed: str | None = None  # the number box while typing; None shows the number in use
         self.focus = "start"  # the row the keyboard is on
         self.importing: tuple[int, int] | None = None  # (files done, files to do)
+        self.problem = ""  # why the last map could not be loaded, until the next key or click
         self.fonts: dict[tuple[int, int], pygame.font.Font] = {}
         self.refresh()
         map_file = map_file.resolve()
@@ -66,6 +67,9 @@ class Menu:
             self.place = self.maps.index(map_file)
         elif map_file in self.scenes:
             self.place, self.scene = len(self.maps), self.scenes.index(map_file) + 1
+        else:  # a map from another folder
+            self.maps.append(map_file)
+            self.place = len(self.maps) - 1
 
     def refresh(self) -> None:
         """List the scenes and the Waymo files again. Called when the menu may be out of date."""
@@ -93,7 +97,8 @@ class Menu:
     def options(self, row: str) -> list[tuple[str, bool]]:
         """Return a row's options, left to right: (name, can be chosen)."""
         if row == "place":
-            return [*((m.stem.capitalize(), True) for m in self.maps), ("Waymo", bool(self.scenes))]
+            names = [(m.stem.capitalize()[:20], True) for m in self.maps]  # 20 letters fit a button
+            return [*names, ("Waymo", bool(self.scenes))]
         if row == "driver":
             trained = [(name, True) for name in self.drivers[1:]]
             return [("Scripted", True), *(trained or [("Trained", False)])]
@@ -195,6 +200,8 @@ class Menu:
 
     def event(self, event) -> bool:
         """Handle a key or a click. Return True when the run should start."""
+        if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
+            self.problem = ""
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_BACKSPACE or digit(event):
                 self.type_key(event)
@@ -256,12 +263,14 @@ class Menu:
         rects["import", 0] = pygame.Rect(left, top["import"], width, height)
         return rects
 
-    def write(self, text: str, color, size: int = TEXT_PX, **place) -> pygame.Rect:
-        """Write text at a 1080p font size, placed like a Rect (midleft=..., center=...)."""
+    def write(self, text: str, color, size: int = TEXT_PX, wrap: int = 0, **place) -> pygame.Rect:
+        """Write text at a 1080p font size, placed like a Rect (midleft=..., center=...).
+
+        With wrap, a line longer than that many pixels goes on below."""
         key = (self.screen.get_height(), size)
         if key not in self.fonts:  # loading a font is slow, so each size is loaded once
             self.fonts[key] = make_font(*key)
-        image = self.fonts[key].render(text, True, color)
+        image = self.fonts[key].render(text, True, color, None, wrap)
         return self.screen.blit(image, image.get_rect(**place))
 
     def draw(self) -> None:
@@ -279,6 +288,8 @@ class Menu:
         self.draw_number(rects)
         self.draw_button(rects["start", 0], "Start", self.typed != "", fill=ACCENT)
         self.draw_button(rects["import", 0], self.import_text(), self.import_ready())
+        if self.problem:
+            self.write(self.problem, BAD, wrap=px(960), topleft=(title_x, px(800)))
         if self.focus != "import" or self.import_ready():
             option = self.chosen(self.focus) if self.focus in TITLES else 0
             ring = rects[self.focus, option].inflate(px(10), px(10))

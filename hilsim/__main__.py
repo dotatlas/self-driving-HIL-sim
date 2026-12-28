@@ -7,7 +7,7 @@ from pathlib import Path
 
 from hilsim.bus import Frame, open_bus
 from hilsim.drive import DRIVERS, drive_headless
-from hilsim.mapfile import load_map
+from hilsim.mapfile import MapError, load_map
 from hilsim.pacing import SPEEDS
 
 ECHO_FRAME = Frame(0x100, bytes([0xFE, 0x06, 0x9C, 0xFF, 0xF1, 0x3F, 0x05, 0xA5]))
@@ -37,7 +37,11 @@ def drive(map_file: Path, seed: int, driver: str, render: bool, speed: float) ->
         from hilsim.window import Window  # pygame loads only when the window is asked for
 
         return Window(map_file, seed, speed).run()
-    world = load_map(map_file, seed)
+    try:
+        world = load_map(map_file, seed)
+    except MapError as error:
+        print(error, file=sys.stderr)
+        return 1
     ending = drive_headless(world, DRIVERS[driver](world))
     print(f"{ending} after {world.time:.1f} s, {world.car.odometer:.0f} m driven")
     return 0

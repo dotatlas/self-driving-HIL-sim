@@ -136,6 +136,34 @@ def test_a_scene_given_on_the_command_line_is_chosen(tmp_path):
     assert menu.on_scenes() and menu.map_file().name == chosen.name
 
 
+def test_a_map_from_another_folder_can_be_driven(tmp_path):
+    """--map with a file outside maps/ opens that map, not the first one in the list."""
+    mine = tmp_path / "a_map_of_my_own_with_a_long_name.yaml"
+    mine.write_text(TOWN.read_text(encoding="utf-8"), encoding="utf-8")
+    window = Window(mine, seed=1, speed=1.0, scenes=tmp_path, data=tmp_path)
+    assert window.menu.map_file() == mine.resolve()
+    assert all(len(name) <= 20 for name, _ in window.menu.options("place"))  # fits its button
+    window.start_run()
+    assert not window.in_menu
+
+
+def test_a_map_that_cannot_be_loaded_is_explained_in_the_menu(tmp_path):
+    """A damaged or deleted scene brings back the menu with the file and what is wrong."""
+    window = open_window(tmp_path, scenes=3)
+    menu = window.menu
+    click(menu, "place", 1)
+    menu.scenes[1].write_text("lanes: [", encoding="utf-8")
+    window.start_run()
+    window.run_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_n, unicode="n"))
+    assert window.in_menu and "waymo-validation-00000-001.yaml: not valid YAML" in menu.problem
+    menu.draw()
+    click(menu, "number", 1)  # the message goes with the next choice
+    assert menu.problem == ""
+    menu.scenes[2].unlink()
+    window.start_run()
+    assert window.in_menu and "waymo-validation-00000-002.yaml: No such file" in menu.problem
+
+
 @pytest.mark.parametrize("size", [(1920, 1080), (3840, 2160), (1600, 900), (1280, 960)])
 def test_the_longest_texts_stay_inside_their_boxes(tmp_path, size, monkeypatch):
     """At every size, each button holds its longest text and nothing leaves the window."""
@@ -144,6 +172,7 @@ def test_the_longest_texts_stay_inside_their_boxes(tmp_path, size, monkeypatch):
     menu.screen = pygame.display.set_mode(size)
     menu.scenes = [tmp_path / "waymo-training_20s-00999-074.yaml"] * 46_000
     menu.place, menu.scene = len(menu.maps), 46_000
+    menu.problem = "a_damaged_map.yaml: not valid YAML: while parsing a flow node\n" + "word " * 60
     drawn = {}
     write = menu.write
     monkeypatch.setattr(

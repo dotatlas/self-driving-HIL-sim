@@ -18,6 +18,13 @@ def test_drive_headless_prints_the_ending(monkeypatch, capsys):
     assert capsys.readouterr().out.startswith("arrived after")
 
 
+def test_a_map_that_cannot_be_loaded_prints_why(monkeypatch, capsys):
+    """A wrong --map ends with one line that names the file, not a traceback."""
+    monkeypatch.setattr(sys, "argv", ["hilsim", "drive", "--map", "nope.yaml"])
+    assert main() == 1
+    assert capsys.readouterr().err == "nope.yaml: No such file or directory\n"
+
+
 def test_the_window_s_pacing_gives_the_same_run():
     """Ticks run in pacer-sized batches (as the window does) end exactly like a straight run."""
     straight = load_map(TOWN, seed=3)
