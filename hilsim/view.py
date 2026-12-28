@@ -20,7 +20,7 @@ from hilsim.path import Path  # noqa: E402
 from hilsim.sensors import Gnss, Lidar, Radar  # noqa: E402
 from hilsim.things import Thing, kind_of  # noqa: E402
 from hilsim.tracker import Plan  # noqa: E402
-from hilsim.world import World  # noqa: E402
+from hilsim.world import Signal, World  # noqa: E402
 
 # The quiet base map.
 GRASS = (230, 234, 225)
@@ -65,6 +65,9 @@ ZOOM_LIMITS = (2.0, 40.0)  # px per m
 PANEL = (25, 28, 33, 215)  # dark, slightly see-through
 TEXT = (233, 236, 239)
 MUTED = (134, 142, 150)
+# A stop line shows its light's colour; None: nobody saw the light. A stop sign is red, then green.
+SIGNAL_COLORS = {"red": (224, 49, 49), "yellow": LANE_MARK, "green": (55, 178, 77), None: MUTED}
+LANE_M = 3.7  # a stop line is this wide
 
 
 @dataclass
@@ -142,6 +145,8 @@ def draw_world(
         route = [camera.to_screen(p) for p in world.route.points]
         width = max(round(3 * px), round(0.6 * camera.zoom))
         pygame.draw.lines(surface, LAYER_COLORS["route"], False, route, width)
+    for signal in world.signals:
+        draw_stop_line(surface, camera, world, signal, px)
     for thing in world.things:
         if thing.present:
             draw_thing(surface, camera, thing, sprites, px)
@@ -184,6 +189,27 @@ def draw_marking(surface, camera: Camera, marking, px: float) -> None:
         draw_dashes(surface, camera, Path(marking.points), width, color=color)
         return
     pygame.draw.lines(surface, color, False, [camera.to_screen(p) for p in marking.points], width)
+
+
+def stop_line(camera: Camera, world: World, signal: Signal, px: float) -> list[Point]:
+    """Return the corners of the bar over our lane that shows a light or a stop sign."""
+    thick = max(0.6, 6 * px / camera.zoom)  # m; seen on the whole map too
+    return rect_corners(*world.route.at(signal.along), thick, LANE_M)
+
+
+def draw_stop_line(surface, camera: Camera, world: World, signal: Signal, px: float) -> None:
+    """Draw a light's or a stop sign's bar in the colour it shows now, edged white."""
+    corners = [camera.to_screen(corner) for corner in stop_line(camera, world, signal, px)]
+    pygame.draw.polygon(surface, SIGNAL_COLORS[signal.color(world.time)], corners)
+    pygame.draw.polygon(surface, RING, corners, max(1, round(px)))
+
+
+def signal_name(signal: Signal, time: float) -> str:
+    """Return what a light or a stop sign shows, in words, for its tag."""
+    if signal.light is None:
+        return "stop sign, stopped" if signal.stopped else "stop sign"
+    color = signal.color(time)
+    return f"{color} light" if color else "light not seen"
 
 
 def draw_box(surface, camera: Camera, corners: list[Point], heading: float, kind: str, sprites):
@@ -233,18 +259,35 @@ def mark_size(thing: Thing, camera: Camera, px: float) -> float:
     return max(MIN_MARK_PX * px, max(thing.length, thing.width) / 2 * camera.zoom)
 
 
+def screen_box(camera: Camera, corners: list[Point]) -> pygame.Rect:
+    """Return the smallest upright box on the screen around some corners."""
+    dots = [pygame.Rect(camera.to_screen(corner), (1, 1)) for corner in corners]
+    return dots[0].unionall(dots[1:])
+
+
 def draw_labels(surface, camera: Camera, world: World, px: float, font) -> None:
-    """Write each thing's name: a tag above walkers, cones and the car; quietly inside buildings.
+    """Write each thing's name: a tag above walkers, cones and the car, and beside a stop line;
+    quietly inside buildings.
 
     Only things within LABEL_RANGE_M of the car get a tag. A building's name shows only if it
     fits inside; a tag that would cover another is skipped.
     """
-    car = world.car
+    car, gap = world.car, 3 * px
+    bars = [stop_line(camera, world, signal, px) for signal in world.signals]
+    taken = [screen_box(camera, corners) for corners in (car.corners(), *bars)]  # never hidden
+    for signal, bar in zip(world.signals, bars, strict=True):
+        text = signal_name(signal, world.time)
+        wide, high = font.size(f" {text} ")[0], font.get_linesize()  # size() says too low
+        away = (
+            world.route.at(signal.along)[2] - math.pi / 4
+        )  # ahead and right: our car waits behind
+        x, y = camera.to_screen(bar[3])  # the front right corner
+        x += math.copysign(wide / 2 + gap, math.cos(away))
+        bottom = y - gap if math.sin(away) > 0 else y + high + gap
+        taken.append(tag(surface, font, text, round(x), round(bottom), camera.width, taken))
     x, y = camera.to_screen((car.x, car.y))
-    above = y - car.params.length / 2 * camera.zoom - 3 * px  # clear of the car at any heading
-    taken = [tag(surface, font, NAMES["car"], x, round(above), camera.width, [])]
-    corners = [pygame.Rect(camera.to_screen(c), (1, 1)) for c in car.corners()]
-    taken.append(corners[0].unionall(corners[1:]))  # no tag may hide our car
+    above = y - car.params.length / 2 * camera.zoom - gap  # clear of the car at any heading
+    taken.append(tag(surface, font, NAMES["car"], x, round(above), camera.width, taken))
     for thing in world.things:
         if not thing.present:
             continue
@@ -254,12 +297,11 @@ def draw_labels(surface, camera: Camera, world: World, px: float, font) -> None:
             continue
         if kind == "building":
             name = font.render(NAMES[kind], True, BUILDING_NAME)
-            corners = [pygame.Rect(camera.to_screen(c), (0, 0)) for c in thing.corners()]
-            box = corners[0].unionall(corners[1:])  # the building's on-screen bounds
+            box = screen_box(camera, thing.corners())
             if name.get_width() < box.width and name.get_height() < box.height:
                 surface.blit(name, name.get_rect(center=(x, y)))
             continue
-        above = y - mark_size(thing, camera, px) - 3 * px
+        above = y - mark_size(thing, camera, px) - gap
         taken.append(
             tag(surface, font, NAMES.get(kind, kind), x, round(above), camera.width, taken)
         )

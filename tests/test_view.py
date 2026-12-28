@@ -11,6 +11,7 @@ from pathlib import Path  # noqa: E402
 import pygame  # noqa: E402
 import pytest  # noqa: E402
 
+from hilsim import view  # noqa: E402
 from hilsim.car import Controls  # noqa: E402
 from hilsim.drive import DRIVERS, drive_step  # noqa: E402
 from hilsim.estimate import Estimate  # noqa: E402
@@ -40,13 +41,16 @@ from hilsim.view import (  # noqa: E402
     NAMES,
     ROAD,
     SIDEWALK,
+    SIGNAL_COLORS,
     TEXT,
     Camera,
     draw_path,
     draw_world,
     load_sprites,
+    signal_name,
+    tag,
 )
-from hilsim.world import Road  # noqa: E402
+from hilsim.world import Road, Signal  # noqa: E402
 
 TOWN = Path(__file__).resolve().parent.parent / "maps" / "town.yaml"
 NO_LAYERS = dict.fromkeys(LAYERS, False)
@@ -371,6 +375,44 @@ def test_vehicles_draw_as_cars_in_their_own_colour(world):
     camera = Camera(1920, 1080, center=(vehicle.x, vehicle.y), follow=False)
     draw_world(surface, world, camera, {}, NO_LAYERS)
     assert count(surface, COLORS["vehicle"]) > 100
+
+
+@pytest.mark.parametrize("color", ["red", "yellow", "green", None])
+def test_a_stop_line_shows_what_its_light_shows_now(world, color):
+    """It is a bar over the whole lane, grey when nobody saw the light."""
+    world.signals = [Signal(world.progress + 10, [[0.0, "red"], [0.1, color]])]
+    camera, surface = Camera(1920, 1080), pygame.Surface((1920, 1080))
+    camera.update(world)
+    draw_world(surface, world, camera, {}, NO_LAYERS)
+    x, y, _ = world.route.at(world.signals[0].along)
+    for beside in (-1.5, 0.0, 1.5):  # the road runs east here
+        assert surface.get_at(camera.to_screen((x, y + beside)))[:3] == SIGNAL_COLORS[color]
+
+
+@pytest.mark.parametrize("heading", [i * math.pi / 8 for i in range(16)])
+def test_a_car_waiting_at_a_light_leaves_its_name_readable(world, heading, monkeypatch):
+    """Whichever way the road runs, the tag stands beside the lane, not over our car."""
+    pygame.font.init()
+    c, s = math.cos(heading), math.sin(heading)
+    world.route, world.things = Line([(0, 0), (40 * c, 40 * s)]), []
+    world.signals = [Signal(20.0, [[0.0, "red"]])]
+    world.car.x, world.car.y, world.car.heading = 16.3 * c, 16.3 * s, heading
+    camera, tags = Camera(1920, 1080), {}
+    camera.update(world)
+    monkeypatch.setattr(view, "tag", lambda *args: tags.setdefault(args[2], tag(*args)))
+    plain, tagged = pygame.Surface((1920, 1080)), pygame.Surface((1920, 1080))
+    draw_world(plain, world, camera, {}, NO_LAYERS, make_font(1080))
+    draw_world(tagged, world, camera, {}, {**NO_LAYERS, "labels": True}, make_font(1080))
+    assert tags["red light"].width > 0
+    assert count(tagged, COLORS["car"]) == count(plain, COLORS["car"])
+
+
+def test_signals_are_named_in_words():
+    """Colour alone never tells: the tag says it, also when nobody saw the light."""
+    assert signal_name(Signal(5.0, [[0.0, "green"]]), 0.0) == "green light"
+    assert signal_name(Signal(5.0, [[1.0, "green"]]), 0.0) == "light not seen"
+    assert signal_name(Signal(5.0), 0.0) == "stop sign"
+    assert signal_name(Signal(5.0, stopped=True), 0.0) == "stop sign, stopped"
 
 
 def test_things_off_screen_get_no_tag(world):

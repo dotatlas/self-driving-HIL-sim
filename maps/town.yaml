@@ -33,6 +33,9 @@ pedestrians: # on the sidewalks for now; crossing walkers come with the harder r
 vehicles: # other traffic: it drives its lane at a constant speed and never reacts (for now)
   - {road: 0, lane: oncoming, speed: 9}
   - {road: 0, lane: oncoming, speed: 7}
+# signals: # stop lines on the route: a traffic light (what it shows from which second), or a stop sign
+#   - {x: 100, y: -1.75, light: [[0, red], [20, green], [40, yellow], [43, red]]}
+#   - {x: 181.75, y: 60}
 start: {x: 5, y: -1.75, heading: 0} # in the right-hand lane
 destination: {x: 181.75, y: 150}
 route: [0] # the roads to follow (their right-hand lane), cut at the destination
