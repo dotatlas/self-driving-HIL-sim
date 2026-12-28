@@ -1,7 +1,7 @@
 """One way to drive a run, shared by the window, the headless command and the picture script.
 
-shortcut: a run ends on arrival, a hit, the sidewalk, 2 s off the road or a time limit;
-the owner derives what a run is and how it is scored in A4 (D15, D18).
+A run ends on arrival, a hit, the sidewalk, 2 s off the road or a time limit. score.py turns
+how it ended into points.
 """
 
 from collections.abc import Callable

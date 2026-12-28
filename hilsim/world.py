@@ -100,8 +100,15 @@ class World:
     recorded_drive: list = field(default_factory=list)  # how a real driver drove this scene
     time: float = 0.0  # s of simulated time
     off_road_s: float = 0.0  # s off the road without a break; back on the road it is 0 again
+    off_road_total_s: float = 0.0  # s off the road in the whole run, for the score
     steps: int = 0  # steps taken; sensors count their update periods in steps
     noise: random.Random = field(default_factory=lambda: random.Random(0))  # sensor noise only
+    start_progress: float = field(init=False)  # m along the route where the run began
+    progress: float = field(init=False)  # m along the route now
+
+    def __post_init__(self) -> None:
+        """Note where on the route the car starts, so the score counts only what it covers."""
+        self.start_progress = self.progress = self.route.project((self.car.x, self.car.y))[0]
 
     def step(self, controls: Controls, dt: float) -> StepResult:
         """Move the car and every thing by one time step, then report what happened."""
@@ -112,6 +119,8 @@ class World:
         self.steps += 1
         result = self.check()
         self.off_road_s = self.off_road_s + dt if result.off_road else 0.0
+        self.off_road_total_s += dt if result.off_road else 0.0
+        self.progress = result.progress
         return result
 
     def sense(self) -> dict:
