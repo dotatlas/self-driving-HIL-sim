@@ -25,10 +25,11 @@ class Observer:
         self.route = route
         self.params = params
         self.scan: tuple[float, ...] = ()
+        self.scan_step = 0  # when it was measured
         self.changes: list[float] = []  # m/s for each beam, + when the gap grows
 
     def observe(self, estimate: Estimate, sensors: list) -> list[float]:
-        """Return the 390 inputs for this step. Call it every step, or it misses a scan."""
+        """Return the 390 inputs for the latest readings."""
         by_name = {sensor.name: sensor for sensor in sensors}
         numbers = self.route_ahead(estimate)
         numbers += self.lidar(by_name["lidar"])
@@ -54,9 +55,10 @@ class Observer:
     def lidar(self, lidar) -> list[float]:
         """Return each beam's distance, then how fast each one changed since the scan before."""
         scan = lidar.reading["distances"]
-        if lidar.fresh or not self.scan:
-            before = self.scan or scan  # the first scan has nothing to compare with
-            seconds = lidar.period_steps * DT
-            self.changes = [(new - old) / seconds for new, old in zip(scan, before, strict=True)]
-            self.scan = scan
+        if not self.scan:  # the first scan has nothing to compare with
+            self.changes = [0.0] * len(scan)
+        elif lidar.last_step > self.scan_step:
+            seconds = (lidar.last_step - self.scan_step) * DT
+            self.changes = [(new - old) / seconds for new, old in zip(scan, self.scan, strict=True)]
+        self.scan, self.scan_step = scan, lidar.last_step
         return [d / lidar.max_range for d in scan] + [c / MAX_CLOSING for c in self.changes]

@@ -17,10 +17,10 @@ TOWN = FilePath(__file__).resolve().parent.parent / "maps" / "town.yaml"
 EAST = Path([(0, 0), (1000, 0)])
 
 
-def sensors(scan=(50.0,) * 180, fresh=True, distance=120.0, closing=0.0) -> list:
-    """Return a fake lidar and radar with the given readings."""
-    lidar = SimpleNamespace(name="lidar", reading={"distances": scan}, fresh=fresh)
-    lidar.period_steps, lidar.max_range = 10, 50.0
+def sensors(scan=(50.0,) * 180, step=0, distance=120.0, closing=0.0) -> list:
+    """Return a fake lidar and radar with the given readings, the scan measured at a step."""
+    lidar = SimpleNamespace(name="lidar", reading={"distances": scan}, last_step=step)
+    lidar.max_range = 50.0
     reading = {"distance": distance, "closing_speed": closing}
     return [lidar, SimpleNamespace(name="radar", reading=reading, max_range=120.0)]
 
@@ -52,21 +52,29 @@ def test_the_route_stops_at_the_goal():
 
 
 def test_the_lidar_gives_distances_and_how_fast_they_change():
-    """A wall that came 1 m closer in 0.1 s changes at -10 m/s; between scans it stays so."""
+    """A wall that came 1 m closer in 0.1 s changes at -10 m/s; asking again changes nothing."""
     observer = Observer(EAST, CarParams())
     first = observer.observe(Estimate(0, 0, 0), sensors((20.0,) * 180))
     assert first[24:204] == [0.4] * 180 and first[204:384] == [0.0] * 180
-    second = observer.observe(Estimate(0, 0, 0), sensors((19.0,) * 180))
+    second = observer.observe(Estimate(0, 0, 0), sensors((19.0,) * 180, step=10))
     assert second[204:384] == pytest.approx([-10 / 40] * 180)
-    held = observer.observe(Estimate(0, 0, 0), sensors((19.0,) * 180, fresh=False))
-    assert held[204:384] == second[204:384]
+    again = observer.observe(Estimate(0, 0, 0), sensors((19.0,) * 180, step=10))
+    assert again == second
+
+
+def test_a_planner_that_skips_scans_still_sees_the_right_change():
+    """Asked every 0.3 s, a wall that came 3 m closer still changes at -10 m/s."""
+    observer = Observer(EAST, CarParams())
+    observer.observe(Estimate(0, 0, 0), sensors((20.0,) * 180))
+    later = observer.observe(Estimate(0, 0, 0), sensors((17.0,) * 180, step=30))
+    assert later[204:384] == pytest.approx([-10 / 40] * 180)
 
 
 def test_a_beam_that_slips_off_a_thing_is_capped():
     """From 5 m to nothing in one scan is 450 m/s: it counts as 40."""
     observer = Observer(EAST, CarParams())
     observer.observe(Estimate(0, 0, 0), sensors((5.0,) * 180))
-    assert observer.observe(Estimate(0, 0, 0), sensors())[204] == 1.0
+    assert observer.observe(Estimate(0, 0, 0), sensors(step=10))[204] == 1.0
 
 
 def test_the_radar_and_the_car_come_last():

@@ -32,15 +32,13 @@ class Sensor:
     left: float = 0.0  # m to the left of the car's centre
     yaw: float = 0.0  # rad the sensor is turned from the car's heading
     reading: Reading = field(default_factory=dict, init=False)
-    last_step: int | None = field(default=None, init=False)
-    fresh: bool = field(default=False, init=False)  # measured on this step, not an old one
+    last_step: int | None = field(default=None, init=False)  # when it measured: its time stamp
 
     def read(self, world: World) -> Reading:
         """Return the latest reading, measuring again only when the sensor is due."""
         if self.last_step is None or world.steps - self.last_step >= self.period_steps:
             self.reading = self.measure(world)
             self.last_step = world.steps
-        self.fresh = self.last_step == world.steps
         return self.reading
 
     def mount_pose(self, car: Car) -> tuple[float, float, float]:
@@ -51,7 +49,7 @@ class Sensor:
         return x, y, car.heading + self.yaw
 
     def measure(self, world: World) -> Reading:
-        """Return a fresh reading. Each subclass writes this."""
+        """Return a new reading. Each subclass writes this."""
         raise NotImplementedError
 
 

@@ -10,7 +10,7 @@ from hilsim.car import Car, Controls
 from hilsim.estimate import Estimate
 from hilsim.path import Path
 from hilsim.tracker import PLAN_POINTS, PLAN_STEP_S, Plan, track
-from hilsim.world import DT, World
+from hilsim.world import World
 
 COMFORT_DECEL = 2.0  # m/s^2 the scripted planner plans to stop with
 
@@ -23,12 +23,12 @@ class Driver:
         world.sense()
         car = world.car
         self.planner = planner
-        self.estimate = Estimate(car.x, car.y, car.heading)
+        self.estimate = Estimate(car.x, car.y, car.heading, step=world.steps)
         self.plan: Plan = []  # the latest one; the window draws it
 
     def controls(self, car: Car) -> Controls:
         """Return the controls for this step: update the estimate, plan, then track the plan."""
-        self.estimate.update(car.sensors, DT)
+        self.estimate.update(car.sensors)
         self.estimate.steer = car.steer  # a real car measures its own steering angle
         self.plan = self.planner.plan(self.estimate, car.sensors)
         return track(self.plan, self.estimate, car.params)
