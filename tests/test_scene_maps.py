@@ -157,6 +157,15 @@ def test_a_corner_in_a_lane_whose_centre_line_is_far_from_the_car_is_on_the_road
     assert not world.check().off_road
 
 
+def test_a_corner_may_pass_the_edge_of_a_recorded_lane_by_30_cm(tmp_path):
+    """Imported lanes are all drawn 3.7 m wide and real ones are not, so a little over is fine."""
+    world = load(tmp_path, scene(replays=[], sidewalk_width=0))
+    world.car.y = 1.85 - 0.9 + 0.25  # the left corners are 25 cm past the edge
+    assert not world.check().off_road
+    world.car.y += 0.1
+    assert world.check().off_road
+
+
 def test_a_short_slip_off_the_road_is_forgiven_and_a_long_one_ends_the_run(tmp_path):
     """Off the lanes with no sidewalk there, the car has 2 s to get back; back on, it restarts."""
     world = load(

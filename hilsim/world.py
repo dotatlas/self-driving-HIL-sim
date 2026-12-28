@@ -11,6 +11,7 @@ from hilsim.things import Thing
 
 DT = 0.01  # s per step (D10)
 ARRIVAL_RADIUS = 4.0  # m from the destination
+LANE_SLACK = 0.3  # m a corner may pass a recorded lane's edge: they are all drawn equally wide
 OFF_ROAD_LIMIT_S = 2.0  # a run ends after this long off the road without a break
 TIME_LIMIT_S = 180.0  # a kill switch for a car that is stuck, far longer than any run needs
 
@@ -61,6 +62,10 @@ class Road:
         half = self.width / 2 + beside
         return self.near(p, half) and self.path.project(p)[1] <= half
 
+    def allows(self, corner: Point) -> bool:
+        """Return True when a corner of the car may be here. Our own roads are drawn exactly."""
+        return self.contains(corner, LANE_SLACK if self.one_way else 0.0)
+
 
 @dataclass(frozen=True)
 class Marking:
@@ -76,7 +81,7 @@ class StepResult:
     """What happened in one step. The run and its score (A4) read it."""
 
     hit: Thing | None  # the first thing the car touches, if any
-    off_road: bool  # a corner of the car is outside every road
+    off_road: bool  # a corner of the car is outside every road (see Road.allows)
     on_sidewalk: bool  # one of those corners is on a road's sidewalk
     arrived: bool  # the car is within ARRIVAL_RADIUS of the destination
     progress: float  # m along the route to the car's nearest point on it
@@ -133,14 +138,12 @@ class World:
         hit = next(
             (t for t in self.things if t.present and rects_overlap(corners, t.corners())), None
         )
+        position, walk = (self.car.x, self.car.y), self.sidewalk_width
         reach = math.hypot(self.car.params.length, self.car.params.width) / 2  # centre to corner
-        here = (self.car.x, self.car.y)
-        reach += self.sidewalk_width
-        nearby = [road for road in self.roads if road.near(here, road.width / 2 + reach)]
-        outside = [c for c in corners if not any(road.contains(c) for road in nearby)]
-        walk = self.sidewalk_width
+        reach += max(walk, LANE_SLACK)
+        nearby = [road for road in self.roads if road.near(position, road.width / 2 + reach)]
+        outside = [c for c in corners if not any(road.allows(c) for road in nearby)]
         on_sidewalk = walk > 0 and any(r.contains(c, walk) for r in nearby for c in outside)
-        position = (self.car.x, self.car.y)
         arrived = math.dist(position, self.destination) <= ARRIVAL_RADIUS
         progress, lane_offset = self.route.locate(position)
         wrong_side = self.wrong_side()

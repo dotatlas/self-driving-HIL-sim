@@ -44,8 +44,9 @@ def test_touching_a_pedestrian_is_a_collision():
 
 
 def test_a_corner_outside_the_road_is_off_road():
-    """With its centre 3 m to the side, the car's corners stick out of a 7 m road."""
-    assert make_world(car_y=3.0).step(Controls(), DT).off_road
+    """Our own roads are drawn exactly: 25 cm past the edge of a 7 m road is off it."""
+    assert not make_world(car_y=2.55).step(Controls(), DT).off_road
+    assert make_world(car_y=2.85).step(Controls(), DT).off_road
 
 
 def test_near_the_destination_is_arrived():
