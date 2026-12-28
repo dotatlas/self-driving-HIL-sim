@@ -83,6 +83,18 @@ def test_a_replay_follows_its_states_and_is_absent_where_not_seen():
     assert not thing.present
 
 
+def test_a_replay_hidden_for_a_moment_is_still_there():
+    """A gap between two seen states is filled in: a car hidden by a truck is not gone."""
+    states = [[0, 0, 0, 10, 0], None, None, [3, 0, 0, 10, 0], None]
+    thing = Replay.from_states("vehicle", 4.5, 1.8, states)
+    for _ in range(15):
+        thing.step(0.01)
+    assert thing.present and thing.x == pytest.approx(1.5) and thing.velocity() == (10, 0)
+    for _ in range(20):  # 0.35 s: after it was seen for the last time
+        thing.step(0.01)
+    assert not thing.present
+
+
 def test_a_replay_turns_the_short_way_between_headings():
     """From 170 degrees to -170 degrees it passes 180, not 0."""
     states = [[0, 0, math.radians(170), 0, 0], [0, 0, math.radians(-170), 0, 0]]

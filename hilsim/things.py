@@ -1,7 +1,8 @@
 """The things in the world besides the car: one small base class, one level of subclasses (D12)."""
 
 import math
-from dataclasses import dataclass
+from bisect import bisect_right
+from dataclasses import dataclass, field
 
 from hilsim.geometry import Point, rect_corners
 from hilsim.path import Path
@@ -113,8 +114,9 @@ class Vehicle(Thing):
 class Replay(Thing):
     """A recorded road user (vehicle, pedestrian or cyclist) that moves as it really did.
 
-    states holds [x, y, heading, vx, vy] every REPLAY_STEP_S, or None where it was not seen;
-    between two states it moves in a straight line. It is absent where a state is missing.
+    states holds [x, y, heading, vx, vy] every REPLAY_STEP_S, or None where it was not seen.
+    It is there from the first time it was seen to the last. In between it moves in a straight
+    line from one seen state to the next, also when it was hidden for a moment.
     After the recording ends it is gone, so a slow car finishes its route on an empty road.
     shortcut: it replays the record and never reacts to our car (log replay).
     """
@@ -124,6 +126,11 @@ class Replay(Thing):
     time: float = 0.0
     vx: float = 0.0
     vy: float = 0.0
+    seen: list[int] = field(init=False, repr=False)  # which states are not None
+
+    def __post_init__(self) -> None:
+        """List the seen states, so place() finds the two around the current time quickly."""
+        self.seen = [k for k, state in enumerate(self.states) if state is not None]
 
     @classmethod
     def from_states(cls, kind: str, length: float, width: float, states: list):
@@ -141,14 +148,14 @@ class Replay(Thing):
         return self.time > (len(self.states) - 1) * REPLAY_STEP_S + 1e-9
 
     def place(self) -> None:
-        """Set the pose between the two recorded states around the current time."""
+        """Set the pose between the two seen states around the current time."""
         index = self.time / REPLAY_STEP_S + 1e-9  # the small nudge keeps 0.3 / 0.1 at 3
-        k, t = int(index), index - int(index)
-        a = self.states[k] if k < len(self.states) else None
-        b = self.states[k + 1] if k + 1 < len(self.states) else a
-        self.present = a is not None and b is not None
+        later = bisect_right(self.seen, index)
+        self.present = 0 < later < len(self.seen)
         if not self.present:
             return
+        k, k_next = self.seen[later - 1], self.seen[later]
+        a, b, t = self.states[k], self.states[k_next], (index - k) / (k_next - k)
         turn = math.remainder(b[2] - a[2], math.tau)  # the short way round
         self.x, self.y = a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])
         self.heading = a[2] + t * turn
