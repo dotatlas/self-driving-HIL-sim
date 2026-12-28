@@ -24,6 +24,7 @@ class Estimate:
     speed: float = 0.0
     yaw_rate: float = 0.0
     accel: float = 0.0
+    steer: float = 0.0  # rad of front wheel angle; the car measures its own, the driver copies it
 
     def update(self, sensors: list, dt: float) -> None:
         """Move the estimate on by one step from the latest readings. Call it once per step."""

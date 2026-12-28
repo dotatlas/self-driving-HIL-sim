@@ -29,6 +29,7 @@ class Driver:
     def controls(self, car: Car) -> Controls:
         """Return the controls for this step: update the estimate, plan, then track the plan."""
         self.estimate.update(car.sensors, DT)
+        self.estimate.steer = car.steer  # a real car measures its own steering angle
         self.plan = self.planner.plan(self.estimate, car.sensors)
         return track(self.plan, self.estimate, car.params)
 
