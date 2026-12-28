@@ -81,7 +81,7 @@ def test_a_file_that_cannot_be_read_is_a_map_error_too(tmp_path):
 def test_the_car_has_its_sensors_and_the_seed_sets_their_noise():
     """The car carries the standard set; the same seed gives the same readings, another differs."""
     readings = [load_map(TOWN, seed=s).sense() for s in (1, 1, 2)]
-    assert set(readings[0]) == {"lidar", "radar", "gnss", "imu", "wheels"}
+    assert set(readings[0]) == {"lidar", "radar", "gnss", "imu", "wheels", "signal"}
     assert readings[0] == readings[1] != readings[2]
 
 

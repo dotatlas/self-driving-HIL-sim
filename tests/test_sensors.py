@@ -8,9 +8,9 @@ import pytest
 
 from hilsim.car import Car, Controls
 from hilsim.path import Path
-from hilsim.sensors import Gnss, Imu, Lidar, Radar, Sensor, WheelSpeeds
+from hilsim.sensors import Gnss, Imu, Lidar, Radar, Sensor, SignalCamera, WheelSpeeds
 from hilsim.things import Building, Obstacle, Pedestrian
-from hilsim.world import Road, World
+from hilsim.world import Road, Signal, World
 
 DT = 0.01
 
@@ -106,6 +106,40 @@ def test_radar_reports_nothing_when_clear_or_out_of_view():
     for things in ([], [Obstacle(10, 6, 0, 1, 1)]):
         radar = make_world(things, sensors=[Radar()]).sense()["radar"]
         assert radar == {"detected": 0.0, "distance": Radar().max_range, "closing_speed": 0.0}
+
+
+def signal_reading(signals, time=0.0) -> dict:
+    """Return what the camera reads; the car is 100 m along the route."""
+    world = make_world(sensors=[SignalCamera()])
+    world.signals, world.time = signals, time
+    return world.sense()["signal"]
+
+
+def test_the_camera_reads_the_next_light_on_the_route():
+    """How far its line is from the middle of the car, and red 1, yellow 0.5 or green 0."""
+    light = Signal(130.0, [[0.0, "red"], [5.0, "green"], [9.0, "yellow"]])
+    behind = Signal(90.0, [[0.0, "red"]])
+    first = signal_reading([behind, light])
+    assert first["detected"] == 1 and first["red"] == 1
+    assert first["distance"] == pytest.approx(30, abs=1.5)
+    assert signal_reading([behind, light], time=6.0)["red"] == 0
+    assert signal_reading([behind, light], time=9.5)["red"] == 0.5
+
+
+def test_the_camera_reads_a_stop_sign_as_red_until_the_stop():
+    """After the car has stood still at the sign it may go: the reading turns to green."""
+    sign = Signal(104.0)
+    assert signal_reading([sign])["red"] == 1
+    sign.stopped = True
+    assert signal_reading([sign])["red"] == 0
+
+
+def test_the_camera_sees_no_signal_when_there_is_none_or_nobody_sees_it():
+    """No signal, a light that is not lit yet, and a sign more than 100 m away read the same."""
+    nothing = {"detected": 0.0, "distance": SignalCamera().max_range, "red": 0.0}
+    assert signal_reading([]) == nothing
+    assert signal_reading([Signal(130.0, [[2.0, "red"]])]) == nothing
+    assert signal_reading([Signal(201.0)]) == nothing
 
 
 def test_gnss_noise_averages_out():

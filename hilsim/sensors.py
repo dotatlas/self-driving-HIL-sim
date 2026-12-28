@@ -15,6 +15,8 @@ if TYPE_CHECKING:
     from hilsim.car import Car
     from hilsim.world import World
 
+RED = {"green": 0.0, "yellow": 0.5, "red": 1.0}  # how much a signal's color says "stop"
+
 type Reading = dict[str, float | tuple[float, ...]]
 type Edge = tuple[Point, Point, Thing]
 
@@ -161,9 +163,33 @@ class Radar(Sensor):
         }
 
 
+@dataclass
+class SignalCamera(Sensor):
+    """A camera that reads the next traffic light or stop sign on the car's route.
+
+    The map tells a real car where to look, so it does not mix up another lane's light.
+    shortcut: nothing ever blocks its view; let big things hide a light if training needs it.
+    """
+
+    name: str = "signal"
+    period_steps: int = 10  # 10 Hz
+    max_range: float = 100.0  # m, enough to brake gently from the top speed
+    noise: float = 0.3  # m, standard deviation of the distance
+
+    def measure(self, world: World) -> Reading:
+        """Return detected (0 or 1), the distance to the stop line, and red (see RED)."""
+        signal = world.next_signal()
+        color = signal.color(world.time) if signal else None
+        distance = signal.along - world.progress if color else self.max_range
+        if distance >= self.max_range:
+            return {"detected": 0.0, "distance": self.max_range, "red": 0.0}
+        distance = max(0.0, world.noise.gauss(distance, self.noise))
+        return {"detected": 1.0, "distance": distance, "red": RED[color]}
+
+
 def default_sensors() -> list[Sensor]:
     """Return the car's standard sensor set (ARCHITECTURE.md, Sensors). The map loader calls it."""
-    return [Lidar(), Radar(), Gnss(), Imu(), WheelSpeeds()]
+    return [Lidar(), Radar(), Gnss(), Imu(), WheelSpeeds(), SignalCamera()]
 
 
 @dataclass

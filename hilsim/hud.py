@@ -13,6 +13,7 @@ from hilsim.car import Car
 from hilsim.estimate import Estimate
 from hilsim.pacing import Pacer
 from hilsim.score import score, score_terms
+from hilsim.sensors import RED
 from hilsim.things import Replay
 from hilsim.view import LAYER_COLORS, LAYERS, MUTED, PANEL, TEXT
 from hilsim.world import TIME_LIMIT_S, World
@@ -161,6 +162,8 @@ def stat_lines(world: World) -> list[tuple[str, str]]:
                 rows.append(("nearest", f"{nearest:.1f} m, {direction_word(bearing)}"))
             elif key == "detected":
                 rows.append(("detected", "yes"))
+            elif key == "red":  # a signal's colour
+                rows.append(("shows", next(name for name, red in RED.items() if red == value)))
             else:
                 unit, scale = SENSOR_UNITS.get(key, ("", 1.0))
                 rows.append((key.replace("_", " "), f"{value * scale:.2f} {unit}".strip()))

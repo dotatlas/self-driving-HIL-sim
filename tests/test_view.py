@@ -152,6 +152,15 @@ def test_the_radar_shows_nothing_ahead_instead_of_a_stale_distance(world):
     assert rows["detected"] == "nothing ahead" and "closing speed" not in rows
 
 
+def test_the_details_name_the_signal_s_colour(world):
+    """The next light or sign shows its distance and its colour as a word."""
+    camera = next(s for s in world.car.sensors if s.name == "signal")
+    camera.reading = {"detected": 1.0, "distance": 23.4, "red": 0.5}
+    rows = stat_lines(world)
+    shown = rows[rows.index(("SIGNAL", "")) + 1 :][:3]
+    assert shown == [("detected", "yes"), ("distance", "23.40 m"), ("shows", "yellow")]
+
+
 def test_directions_are_words():
     """A lidar bearing (0 ahead, counter-clockwise) reads as a direction word."""
     words = [direction_word(b) for b in (0, 45, 90, 180, 270, 315, 359)]
