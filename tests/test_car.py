@@ -57,6 +57,16 @@ def test_fixed_steering_drives_a_circle_of_radius_l_over_tan_delta():
     assert math.dist((0, 0), (car.x, car.y)) == pytest.approx(2 * radius, rel=0.02)
 
 
+def test_the_rear_axle_goes_where_the_nose_points():
+    """In a left turn the rear axle rolls along the heading and the middle swings to the left."""
+    car = Car(0, 0, 0, speed=5, steer=0.5)
+    back = CarParams().wheelbase / 2
+    car.step(Controls(gas=0.3, steering=0.5), DT)
+    rear = (car.x - back * math.cos(car.heading), car.y - back * math.sin(car.heading))
+    assert math.atan2(rear[1], rear[0] + back) == pytest.approx(car.heading, abs=1e-6)
+    assert math.atan2(car.y, car.x) > 10 * car.heading
+
+
 def test_a_stopped_car_does_not_turn():
     """Steering a stopped car changes the wheel angle, not the heading."""
     car = Car(0, 0, 0)

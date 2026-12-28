@@ -13,6 +13,7 @@ class CarParams:
     length: float = 4.5
     width: float = 1.8
     wheelbase: float = 2.7
+    rear_axle: float = 1.35  # m behind the car's centre
     top_speed: float = 20.0  # m/s at full gas
     max_accel: float = 3.0  # m/s^2 from the engine
     accel_time: float = 2.0  # s, how fast the speed closes in on gas x top speed
@@ -34,6 +35,19 @@ class Controls:
 def clamp(value: float, low: float, high: float) -> float:
     """Return value limited to the range [low, high]."""
     return min(high, max(low, value))
+
+
+def roll(pose: tuple[float, float, float], distance: float, turn: float, rear_axle: float):
+    """Return the (x, y, heading) of the car's centre after it rolls distance m and turns.
+
+    The rear axle goes where the nose points, and swings the centre round in a turn.
+    Car.step moves the real car with it, and Estimate.update moves the car's own guess.
+    """
+    x, y, before = pose
+    heading = before + turn
+    x += distance * math.cos(heading) + rear_axle * (math.cos(heading) - math.cos(before))
+    y += distance * math.sin(heading) + rear_axle * (math.sin(heading) - math.sin(before))
+    return x, y, heading
 
 
 @dataclass
@@ -74,9 +88,7 @@ class Car:
         target = clamp(controls.steering, -p.max_steer, p.max_steer)
         self.steer += clamp(target - self.steer, -p.steer_rate * dt, p.steer_rate * dt)
 
-        # shortcut: the pose is the car's centre, not the rear axle; fine at city speeds.
         self.yaw_rate = self.speed * math.tan(self.steer) / p.wheelbase
-        self.heading += self.yaw_rate * dt
-        self.x += self.speed * math.cos(self.heading) * dt
-        self.y += self.speed * math.sin(self.heading) * dt
+        pose = (self.x, self.y, self.heading)
+        self.x, self.y, self.heading = roll(pose, self.speed * dt, self.yaw_rate * dt, p.rear_axle)
         self.odometer += self.speed * dt

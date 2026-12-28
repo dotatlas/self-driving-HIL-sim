@@ -7,6 +7,8 @@ but jumps about. So each GNSS fix pulls the estimate a little toward it.
 import math
 from dataclasses import dataclass
 
+from hilsim.car import CarParams, roll
+
 GNSS_PULL = 0.05  # how far each new fix pulls the position: 5 % of the way
 
 
@@ -32,9 +34,10 @@ class Estimate:
         self.speed = sum(by_name["wheels"].reading.values()) / 4  # the mean cancels out a turn
         self.yaw_rate = by_name["imu"].reading["yaw_rate"]
         self.accel = by_name["imu"].reading["forward_accel"]
-        self.heading += self.yaw_rate * dt
-        self.x += self.speed * math.cos(self.heading) * dt
-        self.y += self.speed * math.sin(self.heading) * dt
+        pose = (self.x, self.y, self.heading)
+        self.x, self.y, self.heading = roll(
+            pose, self.speed * dt, self.yaw_rate * dt, CarParams.rear_axle
+        )
         gnss = by_name["gnss"]
         if gnss.fresh:  # an old fix would pull the car back to where it was
             self.x += GNSS_PULL * (gnss.reading["x"] - self.x)
