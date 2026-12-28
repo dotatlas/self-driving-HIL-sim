@@ -22,7 +22,7 @@ markers = [
 [tool.ruff]
 line-length = 100
 target-version = "py314"
-extend-exclude = ["firmware"]
+extend-exclude = ["firmware", "hilsim/waymo_scenario_pb2.py"]  # generated
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

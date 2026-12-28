@@ -43,6 +43,20 @@ def drive(map_file: Path, seed: int, driver: str, render: bool, speed: float) ->
     return 0
 
 
+def import_waymo(data: Path, out: Path) -> int:
+    """Turn every Waymo file in data into maps in out, and print what was imported or skipped."""
+    from hilsim.waymo import import_all, waymo_files  # protobuf loads only for this command
+
+    if not waymo_files(data):
+        print(f"no Waymo files in {data}: see the README's Waymo section", file=sys.stderr)
+        return 1
+    results = import_all(data, out, lambda done, total: print(f"\r{done} of {total}", end=""))
+    print()
+    for reason, count in results.most_common():
+        print(f"{count:5}  {reason}")
+    return 0
+
+
 def main() -> int:
     """Parse the arguments and run the command."""
     parser = argparse.ArgumentParser(prog="hilsim")
@@ -58,7 +72,12 @@ def main() -> int:
     drive_parser.add_argument(
         "--speed", choices=[f"{s:g}" for s in SPEEDS if s != math.inf] + ["max"], default="1"
     )
+    waymo_parser = commands.add_parser("import-waymo", help="turn Waymo scenes into local maps")
+    waymo_parser.add_argument("--data", type=Path, default=Path("data/waymo"))
+    waymo_parser.add_argument("--out", type=Path, default=Path("maps/local"))
     args = parser.parse_args()
+    if args.command == "import-waymo":
+        return import_waymo(args.data, args.out)
     if args.command == "drive":
         speed = math.inf if args.speed == "max" else float(args.speed)
         return drive(args.map, args.seed, args.driver, args.render, speed)

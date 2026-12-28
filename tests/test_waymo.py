@@ -1,0 +1,143 @@
+"""Tests for importing Waymo scenes, on small scenes built here: no Waymo data is needed."""
+
+import math
+import struct
+
+import pytest
+
+pytest.importorskip("google.protobuf", reason="needs uv sync --group waymo")
+
+from hilsim.drive import DRIVERS, drive_headless  # noqa: E402
+from hilsim.mapfile import load_map  # noqa: E402
+from hilsim.waymo import import_all, read_records, scene_map, simplify  # noqa: E402
+from hilsim.waymo_scenario_pb2 import Scenario, Track  # noqa: E402
+
+STEPS, NOW = 91, 10  # a real scene: 9 s at 10 Hz, "now" 1 s in
+
+
+def make_scenario(speed: float = 6.0, others: int = Track.TYPE_PEDESTRIAN) -> Scenario:
+    """Return a scene: a straight 200 m lane, the Waymo car driving it at speed, one other."""
+    scenario = Scenario(scenario_id="abc123", current_time_index=NOW, sdc_track_index=0)
+    scenario.timestamps_seconds.extend(i / 10 for i in range(STEPS))
+    lane = scenario.map_features.add(id=1).lane
+    for x in range(1000, 1201, 1):  # a point every metre, all on a line: simplify keeps 2
+        lane.polyline.add(x=x, y=500.0)
+    edge = scenario.map_features.add(id=2).road_edge
+    edge.polyline.add(x=1000, y=498.15)
+    edge.polyline.add(x=1200, y=498.15)
+    car = scenario.tracks.add(id=7, object_type=Track.TYPE_VEHICLE)
+    for i in range(STEPS):
+        car.states.add(
+            center_x=1010 + speed * (i - NOW) / 10,
+            center_y=500.0,
+            length=4.5,
+            width=1.8,
+            heading=0.0,
+            velocity_x=speed,
+            velocity_y=0.0,
+            valid=True,
+        )
+    other = scenario.tracks.add(id=8, object_type=others)
+    for i in range(STEPS):
+        other.states.add(center_x=1100, center_y=505, length=0.5, width=0.5, valid=i > 20)
+    return scenario
+
+
+def write_file(path, scenarios: list[Scenario]) -> None:
+    """Write scenes as a TFRecord file: length, check, data, check (the checks are zeros)."""
+    with open(path, "wb") as stream:
+        for scenario in scenarios:
+            data = scenario.SerializeToString()
+            stream.write(struct.pack("<Q", len(data)) + b"\0" * 4 + data + b"\0" * 4)
+
+
+def test_records_come_back_as_written(tmp_path):
+    """The reader gives back each record's bytes, and fails on a file cut short."""
+    file = tmp_path / "x.tfrecord-00000-of-00001"
+    write_file(file, [make_scenario(), make_scenario(speed=3)])
+    records = list(read_records(file))
+    assert [Scenario.FromString(r).scenario_id for r in records] == ["abc123", "abc123"]
+    file.write_bytes(file.read_bytes()[:-10])
+    with pytest.raises(ValueError, match="cut short"):
+        list(read_records(file))
+
+
+def test_simplify_keeps_corners_and_drops_points_on_a_line():
+    """Points on a straight line go; the corner of an L stays."""
+    line = [(float(x), 0.0) for x in range(10)]
+    assert simplify(line) == [(0.0, 0.0), (9.0, 0.0)]
+    ell = [*line, (9.0, 5.0)]
+    assert simplify(ell) == [(0.0, 0.0), (9.0, 0.0), (9.0, 5.0)]
+
+
+def test_a_scene_becomes_a_map_around_the_waymo_car():
+    """The Waymo car starts at (0, 0) with its speed; its path is the route and goal."""
+    data, why = scene_map(make_scenario(), "waymo-validation-00000-000")
+    assert why == ""
+    assert data["start"] == {"x": 0.0, "y": 0.0, "heading": 0.0, "speed": 6.0}
+    assert data["destination"] == {"x": 48.0, "y": 0.0} and data["time_limit"] == 8.0
+    assert data["lanes"][0]["points"] == [[-10.0, 0.0], [190.0, 0.0]]
+    assert data["markings"][0]["kind"] == "edge"
+    walker = data["replays"][0]
+    assert walker["kind"] == "pedestrian" and walker["states"][0] is None
+    assert walker["states"][-1][:2] == [90.0, 5.0] and len(walker["states"]) == STEPS - NOW
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        (lambda s: s.tracks[0].states[NOW].ClearField("valid"), "not seen at the start"),
+        (lambda s: s.tracks[0].states[50].MergeFrom(Track().states.add(velocity_x=30)), "faster"),
+        (
+            lambda s: [st.MergeFrom(st.__class__(center_x=1010)) for st in s.tracks[0].states],
+            "barely moves",
+        ),
+        (
+            lambda s: [
+                st.MergeFrom(st.__class__(center_y=530)) for st in s.tracks[0].states[40:60]
+            ],
+            "leaves the lanes",
+        ),
+        (
+            lambda s: [st.MergeFrom(st.__class__(center_y=501.5)) for st in s.tracks[0].states],
+            "starts partly outside every lane",
+        ),
+        (
+            lambda s: [
+                st.MergeFrom(st.__class__(center_x=1012, center_y=500, valid=True))
+                for st in s.tracks[1].states[NOW : NOW + 2]
+            ],
+            "starts touching",
+        ),
+    ],
+)
+def test_scenes_we_cannot_drive_are_skipped_with_the_reason(change, why):
+    """A scene is skipped, and says why, when our car could not drive it."""
+    scenario = make_scenario()
+    change(scenario)
+    data, reason = scene_map(scenario, "waymo-x")
+    assert data is None and why in reason
+
+
+def test_other_objects_are_skipped():
+    """Tracks of type "other" are not replayed."""
+    data, _ = scene_map(make_scenario(others=Track.TYPE_OTHER), "waymo-x")
+    assert data["replays"] == []
+
+
+def test_import_all_writes_maps_the_simulator_drives(tmp_path):
+    """Imported maps replace old ones, load, and the scripted driver arrives on them."""
+    data, out = tmp_path / "data", tmp_path / "maps"
+    data.mkdir(), out.mkdir()
+    (out / "waymo-old.yaml").write_text("stale", encoding="utf-8")
+    write_file(data / "validation.tfrecord-00003-of-00150", [make_scenario(), make_scenario(0)])
+    calls = []
+    results = import_all(data, out, lambda done, total: calls.append((done, total)))
+    assert results == {"imported": 1, "the Waymo car barely moves": 1}
+    assert calls == [(1, 2), (2, 2)]
+    files = sorted(p.name for p in out.iterdir())
+    assert files == ["waymo-validation-00003-000.yaml"]
+    world = load_map(out / files[0], seed=1)
+    assert world.name.startswith("waymo validation-00003-000")
+    assert math.isclose(world.cruise_speed, 6.0)
+    assert drive_headless(world, DRIVERS["scripted"](world)) == "arrived"
