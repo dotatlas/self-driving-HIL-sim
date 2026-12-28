@@ -140,8 +140,6 @@ def draw_world(
     for thing in world.things:
         if thing.present:
             draw_thing(surface, camera, thing, sprites, px)
-    if driver and driver.plan and layers.get("path"):  # no plan before the first step
-        draw_path(surface, camera, world.car, driver.plan, px)
     draw_car(surface, camera, world, sprites, px)
     if driver and layers.get("gnss"):
         draw_estimate(surface, camera, world.car, driver.estimate, px)
@@ -149,6 +147,8 @@ def draw_world(
         draw = SENSOR_LAYERS.get(type(sensor))
         if draw and layers.get(sensor.name) and sensor.reading:
             draw(surface, camera, world, sensor, px, font)
+    if driver and driver.plan and layers.get("path"):  # no plan before the first step
+        draw_path(surface, camera, world.car, driver.plan, px)  # over the radar, which tints it
     draw_goal(surface, camera, world.destination, px, font)
     if layers.get("labels") and font:
         draw_labels(surface, camera, world, px, font)
@@ -284,9 +284,10 @@ def tag(
 
 
 def draw_path(surface, camera: Camera, car: Car, plan: Plan, px: float) -> None:
-    """Draw the planned path from the car on, with a dot every half second: wide gaps are fast."""
+    """Draw the planned path from the bumper on, a dot every half second: wide gaps are fast."""
     c, s = math.cos(car.heading), math.sin(car.heading)
-    points = [(car.x, car.y)]
+    front = car.params.length / 2
+    points = [(car.x + c * front, car.y + s * front)]
     for ahead, left, _ in plan:
         points.append((car.x + c * ahead - s * left, car.y + s * ahead + c * left))
     shown = [camera.to_screen(p) for p in points]
