@@ -136,6 +136,17 @@ def test_a_scene_given_on_the_command_line_is_chosen(tmp_path):
     assert menu.on_scenes() and menu.map_file().name == chosen.name
 
 
+def test_start_never_opens_a_paused_run(tmp_path):
+    """Pause, leave with Esc and press Start: the new run moves."""
+    window = open_window(tmp_path)
+    window.start_run()
+    for key in (pygame.K_SPACE, pygame.K_ESCAPE):
+        window.run_event(pygame.event.Event(pygame.KEYDOWN, key=key, unicode=""))
+    window.start_run()
+    window.advance(0.1)
+    assert window.world.time > 0
+
+
 def test_a_map_from_another_folder_can_be_driven(tmp_path):
     """--map with a file outside maps/ opens that map, not the first one in the list."""
     mine = tmp_path / "a_map_of_my_own_with_a_long_name.yaml"

@@ -115,6 +115,7 @@ class Window:
         self.driver = {**DRIVERS, **TRAINED}[self.menu.driver_name()](self.world)
         width, height = self.screen.get_size()
         self.camera = Camera(width, height, zoom=8.0 * height / 1080)  # same view at 1080p and 4K
+        self.pacer.paused = False  # the run before may have been left on pause
         self.in_menu = False
 
     def run_event(self, event) -> None:
