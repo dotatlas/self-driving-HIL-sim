@@ -12,6 +12,7 @@ from hilsim.things import Thing
 DT = 0.01  # s per step (D10)
 ARRIVAL_RADIUS = 4.0  # m from the destination
 LANE_SLACK = 0.3  # m a corner may pass a recorded lane's edge: they are all drawn equally wide
+AT_LINE_M = 6.0  # m before a stop sign's line where standing still counts as the stop
 OFF_ROAD_LIMIT_S = 2.0  # a run ends after this long off the road without a break
 STANDING_SPEED = 0.1  # m/s; slower than this, the car counts as standing still
 TIME_LIMIT_S = 180.0  # a kill switch for a car that is stuck, far longer than any run needs
@@ -77,6 +78,25 @@ class Marking:
     points: list[Point]
 
 
+@dataclass
+class Signal:
+    """A traffic light or a stop sign on the route, at its stop line.
+
+    A stop sign counts as red until the car has stood still at its line, then as green.
+    """
+
+    along: float  # m along the route to the stop line
+    light: list | None = None  # [second, color]: what it shows from when on. None: a stop sign
+    stopped: bool = False  # the car has stood still at this stop sign
+
+    def color(self, time: float) -> str | None:
+        """Return "red", "yellow" or "green" at a time, or None while the light is not seen."""
+        if self.light is None:
+            return "green" if self.stopped else "red"
+        shown = [color for start, color in self.light if start <= time + 1e-9]
+        return shown[-1] if shown else None
+
+
 @dataclass(frozen=True)
 class StepResult:
     """What happened in one step. The run and its score (A4) read it."""
@@ -102,11 +122,13 @@ class World:
     sidewalk_width: float = 2.0  # beside each road; driving on it ends the run at once
     name: str = ""
     markings: list[Marking] = field(default_factory=list)
+    signals: list[Signal] = field(default_factory=list)  # in the order the route meets them
     cruise_speed: float = 8.0  # m/s the scripted driver holds on this map
     recorded_drive: list = field(default_factory=list)  # how a real driver drove this scene
     time: float = 0.0  # s of simulated time
     off_road_s: float = 0.0  # s off the road without a break; back on the road it is 0 again
     off_road_total_s: float = 0.0  # s off the road in the whole run, for the score
+    reds_run: int = 0  # stop lines driven over on red in the whole run, for the score
     steps: int = 0  # steps taken; sensors count their update periods in steps
     noise: random.Random = field(default_factory=lambda: random.Random(0))  # sensor noise only
     start_progress: float = field(init=False)  # m along the route where the run began
@@ -126,8 +148,25 @@ class World:
         result = self.check()
         self.off_road_s = self.off_road_s + dt if result.off_road else 0.0
         self.off_road_total_s += dt if result.off_road else 0.0
-        self.progress = result.progress
+        before, self.progress = self.progress, result.progress
+        self.watch_signals(before)
         return result
+
+    def watch_signals(self, before: float) -> None:
+        """Note a stop at a stop sign, and count a line the car just drove over on red.
+
+        The middle of the car counts: with the nose over the line it can still wait.
+        """
+        for signal in self.signals:
+            standing = self.car.speed < STANDING_SPEED
+            if standing and 0 <= signal.along - self.progress <= AT_LINE_M:
+                signal.stopped = True
+            if before < signal.along <= self.progress and signal.color(self.time) == "red":
+                self.reds_run += 1
+
+    def next_signal(self) -> Signal | None:
+        """Return the first signal whose line the car has not driven over. The camera calls it."""
+        return next((s for s in self.signals if s.along > self.progress), None)
 
     def sense(self) -> dict:
         """Return every sensor's latest reading by name. Call it after step(); it moves nothing."""

@@ -5,7 +5,7 @@ import pytest
 from hilsim.car import Car, Controls
 from hilsim.path import Path
 from hilsim.things import Building, Obstacle, Pedestrian
-from hilsim.world import Road, World
+from hilsim.world import Road, Signal, World
 
 DT = 0.01
 STRAIGHT = [(0.0, 0.0), (100.0, 0.0)]
@@ -61,6 +61,36 @@ def test_passing_beside_the_goal_early_on_is_not_arriving():
     assert not passing.check().arrived
     back = make_world(car_x=12.0, car_y=3.5, route=u_turn, destination=(10.0, 3.5))
     assert back.check().arrived
+
+
+def test_a_light_shows_its_colour_over_time():
+    """It changes at the listed seconds; before the first and after a None nobody sees it."""
+    light = Signal(50.0, [[1.0, "red"], [5.0, "green"], [9.0, None]])
+    seen = [light.color(t) for t in (0.0, 1.0, 4.99, 5.0, 8.99, 9.0, 60.0)]
+    assert seen == [None, "red", "red", "green", "green", None, None]
+
+
+def test_a_stop_sign_is_red_until_the_car_has_stood_still_at_it():
+    """Standing 15 m before the line is not a stop at the sign; standing 4 m before it is."""
+    world = make_world(car_x=5.0)
+    world.signals = [Signal(20.0)]
+    world.step(Controls(brake=1), DT)
+    assert world.signals[0].color(world.time) == "red"
+    world.car.x = 16.0
+    world.step(Controls(brake=1), DT)
+    assert world.signals[0].color(world.time) == "green"
+
+
+def test_driving_over_a_red_line_is_counted_once():
+    """Red counts, green does not, and the next signal is the one after the line."""
+    world = make_world(car_x=19.0)
+    world.car.speed = 5.0
+    world.signals = [Signal(20.0, [[0.0, "red"]]), Signal(22.0, [[0.0, "green"]]), Signal(90.0)]
+    assert world.next_signal() is world.signals[0]
+    for _ in range(100):
+        world.step(Controls(gas=0.3), DT)
+    assert world.progress > 22 and world.reds_run == 1
+    assert world.next_signal() is world.signals[2]
 
 
 def test_progress_grows_as_the_car_drives_the_road():

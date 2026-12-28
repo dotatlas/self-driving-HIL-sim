@@ -64,12 +64,30 @@ def test_a_scene_map_loads_with_its_lanes_markings_and_replays(tmp_path):
         ({"start": {"x": 0, "y": 0, "speed": -1}}, "start.speed: must be >= 0"),
         ({"lanes": [{"width": 3.7, "points": [[0, 0], [0, 0]]}]}, "lanes[0].points: no length"),
         ({"route": [[0, 0], [30, 0]]}, "destination: 10 m from the route"),
+        ({"signals": [{"x": 20, "y": 9}]}, "signals[0]: 9 m from the route"),
+        ({"signals": [{"x": 20, "y": 0, "light": []}]}, "signals[0].light: needs at least 1"),
+        ({"signals": [{"x": 20, "y": 0, "light": [[0, "blue"]]}]}, "signals[0].light[0]: must"),
+        ({"signals": [{"x": 20, "y": 0, "light": [["red", 0]]}]}, "signals[0].light[0]: must"),
+        (
+            {"signals": [{"x": 20, "y": 0, "light": [[3, "red"], [2, "green"]]}]},
+            "signals[0].light[1]: must come after",
+        ),
     ],
 )
 def test_bad_scene_tables_fail_with_the_field_named(tmp_path, change, message):
     """Each kind of mistake in the new tables names its field."""
     with pytest.raises(MapError, match=message.replace("[", r"\[").replace("]", r"\]")):
         load(tmp_path, scene(**change))
+
+
+def test_signals_load_in_the_order_the_route_meets_them(tmp_path):
+    """A signal with a light is a traffic light; one without is a stop sign."""
+    light = [[0, "red"], [6.4, "green"], [9.8, None]]
+    signals = [{"x": 30, "y": 0.5}, {"x": 12, "y": 0, "light": light}]
+    world = load(tmp_path, scene(signals=signals))
+    assert [s.along for s in world.signals] == [12.0, 30.0]
+    assert world.signals[0].light == light and world.signals[1].light is None
+    assert load(tmp_path, scene()).signals == []
 
 
 def test_a_replay_follows_its_states_and_is_absent_where_not_seen():

@@ -16,13 +16,15 @@ from hilsim.geometry import Point
 from hilsim.path import Path
 from hilsim.sensors import default_sensors
 from hilsim.things import Building, Obstacle, Pedestrian, Replay, Thing, Vehicle
-from hilsim.world import ARRIVAL_RADIUS, Marking, Road, World
+from hilsim.world import ARRIVAL_RADIUS, Marking, Road, Signal, World
 
 TOP_KEYS = {"name", "roads", "sidewalk_width", "buildings", "obstacles", "pedestrians"}
 TOP_KEYS |= {"vehicles", "start", "destination", "route"}
-TOP_KEYS |= {"lanes", "markings", "replays", "cruise_speed", "recorded_drive"}  # recorded scenes
+TOP_KEYS |= {"signals", "lanes", "markings", "replays"}
+TOP_KEYS |= {"cruise_speed", "recorded_drive"}  # recorded scenes
 MARKING_KINDS = ("crosswalk", "edge", "white", "yellow")
 REPLAY_KINDS = ("cyclist", "pedestrian", "vehicle")
+LIGHT_COLORS = ("red", "yellow", "green", None)  # None: nobody sees the light
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # the C loader, when PyYAML has it
 RECT_KEYS = {"x", "y", "length", "width", "heading"}
 MAX_CURL = 0.5  # 1/m: a 2 m radius, sharper than any road
@@ -96,6 +98,10 @@ def build_world(data: Any, rng: random.Random) -> World:
         cruise_speed=number(data, "cruise_speed", "map", default=8.0, positive=True),
         recorded_drive=recorded_drive,
     )
+    signals = [
+        signal(s, f"signals[{i}]", world.route) for i, s in enumerate(items(data, "signals"))
+    ]
+    world.signals = sorted(signals, key=lambda s: s.along)
     if (gap := math.dist(world.route.points[-1], destination)) > ARRIVAL_RADIUS:
         raise MapError(f"destination: {gap:.0f} m from the route, so the car never arrives")
     if (left := world.route.length - world.start_progress) <= ARRIVAL_RADIUS:
@@ -136,6 +142,26 @@ def marking(data: Any, where: str) -> Marking:
     if kind not in MARKING_KINDS:
         raise MapError(f"{where}.kind: must be one of {MARKING_KINDS}, got {kind!r}")
     return Marking(kind, bool(data.get("dashed", False)), points(data, "points", where))
+
+
+def signal(data: Any, where: str, route: Path) -> Signal:
+    """Return a traffic light or, without a light, a stop sign: where its stop line crosses the
+    route, and the light's [second, color] changes (null: nobody sees it from then on)."""
+    table(data, where, {"x", "y", "light"})
+    along, beside = route.project((number(data, "x", where), number(data, "y", where)))
+    if beside > ARRIVAL_RADIUS:
+        raise MapError(f"{where}: {beside:.0f} m from the route")
+    if "light" not in data:
+        return Signal(along)
+    light = items(data, "light", min_count=1, where=where)
+    for i, change in enumerate(light):
+        label = f"{where}.light[{i}]"
+        if not (isinstance(change, list) and len(change) == 2 and change[1] in LIGHT_COLORS):
+            raise MapError(f"{label}: must be [second, color], with a color of {LIGHT_COLORS}")
+        second = number({"s": change[0]}, "s", label, minimum=0.0)
+        if i > 0 and second <= light[i - 1][0]:
+            raise MapError(f"{label}: must come after the change before it")
+    return Signal(along, light)
 
 
 def replay(data: Any, where: str) -> Replay:
