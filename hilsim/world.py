@@ -156,6 +156,8 @@ class World:
         """Note a stop at a stop sign, and count a line the car just drove over on red.
 
         The middle of the car counts: with the nose over the line it can still wait.
+        shortcut: a right turn on red counts too, which the US allows after a stop; tell turns
+        apart when a map has many.
         """
         for signal in self.signals:
             standing = self.car.speed < STANDING_SPEED

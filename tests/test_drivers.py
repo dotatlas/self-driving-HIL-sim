@@ -4,10 +4,15 @@ import math
 import time
 from pathlib import Path
 
+import pytest
 import yaml
 
+from hilsim.car import Car
 from hilsim.drive import DRIVERS, drive_step
 from hilsim.mapfile import load_map
+from hilsim.path import Path as Line
+from hilsim.sensors import default_sensors
+from hilsim.world import STANDING_SPEED, Road, Signal, World
 
 TOWN = Path(__file__).resolve().parent.parent / "maps" / "town.yaml"
 DT = 0.01
@@ -52,6 +57,21 @@ def test_a_run_that_starts_inside_a_tight_bend_stays_in_its_lane(tmp_path):
         worst = max(worst, world.route.project((world.car.x, world.car.y))[1])
     # 0.95 m would touch the lane's edge; the GNSS noise alone moves the car by 0.1 to 0.2 m.
     assert ending == "arrived" and worst < 0.6, f"{ending}, {worst:.2f} m from the route"
+
+
+@pytest.mark.parametrize("light", [[[0.0, "red"], [15.0, "green"]], None], ids=["light", "sign"])
+def test_the_scripted_driver_waits_at_a_red_light_and_stops_at_a_stop_sign(light):
+    """It stands still just before the line, drives on when it may, and arrives."""
+    lane = Road(Line([(0, 0), (100, 0)]), 3.7, one_way=True)
+    world = World([lane], [], Car(5, 0, 0, speed=8), lane.path, (95, 0), sidewalk_width=0)
+    world.signals, world.car.sensors = [Signal(50.0, light)], default_sensors()
+    driver, ending, stood = DRIVERS["scripted"](world), None, []
+    while ending is None:
+        ending = drive_step(world, driver)
+        if world.car.speed < STANDING_SPEED:
+            stood.append(world.progress)
+    assert ending == "arrived" and world.reds_run == 0
+    assert stood and 44 < min(stood) and max(stood) < 49
 
 
 def test_headless_speed(capsys):

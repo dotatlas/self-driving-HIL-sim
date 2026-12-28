@@ -55,6 +55,12 @@ def test_every_second_off_the_road_costs_a_point(world):
     assert score_terms(world, None)["off road"] == pytest.approx(-0.5)
 
 
+def test_each_red_line_driven_over_costs_100(world):
+    """As much as a cone, so waiting at a red light (0.1 a second) always pays."""
+    world.reds_run = 2
+    assert score_terms(world, None)["signals"] == -200
+
+
 def test_life_costs_most_then_damage(world):
     """Anything with a person in it 300, a building or the sidewalk 200, a cone or grass 100."""
     cost = {ending: -score_terms(world, ending)["ending"] for ending in ENDING_COST}

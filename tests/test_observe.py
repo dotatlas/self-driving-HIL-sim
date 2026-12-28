@@ -1,4 +1,4 @@
-"""Tests for the learned planner's input: 390 numbers from -1 to 1, relative to the car."""
+"""Tests for the learned planner's input: 392 numbers from -1 to 1, relative to the car."""
 
 import math
 from pathlib import Path as FilePath
@@ -17,22 +17,24 @@ TOWN = FilePath(__file__).resolve().parent.parent / "maps" / "town.yaml"
 EAST = Path([(0, 0), (1000, 0)])
 
 
-def sensors(scan=(50.0,) * 180, step=0, distance=120.0, closing=0.0) -> list:
-    """Return a fake lidar and radar with the given readings, the scan measured at a step."""
+def sensors(scan=(50.0,) * 180, step=0, distance=120.0, closing=0.0, line=100.0, red=0.0) -> list:
+    """Return a fake lidar, radar and signal camera, the scan measured at a step."""
     lidar = SimpleNamespace(name="lidar", reading={"distances": scan}, last_step=step)
     lidar.max_range = 50.0
     reading = {"distance": distance, "closing_speed": closing}
-    return [lidar, SimpleNamespace(name="radar", reading=reading, max_range=120.0)]
+    radar = SimpleNamespace(name="radar", reading=reading, max_range=120.0)
+    signal = {"distance": line, "red": red}
+    return [lidar, radar, SimpleNamespace(name="signal", reading=signal, max_range=100.0)]
 
 
-def test_there_are_390_numbers_inside_minus_1_to_1():
+def test_there_are_392_numbers_inside_minus_1_to_1():
     """A real drive through the town never leaves the range."""
     world = load_map(TOWN, seed=1)
     driver, observer = DRIVERS["scripted"](world), Observer(world.route, world.car.params)
     for _ in range(300):
         drive_step(world, driver)
         numbers = observer.observe(driver.estimate, world.car.sensors)
-        assert len(numbers) == 390 and all(-1 <= n <= 1 for n in numbers)
+        assert len(numbers) == 392 and all(-1 <= n <= 1 for n in numbers)
 
 
 def test_the_route_is_seen_from_the_car():
@@ -77,8 +79,10 @@ def test_a_beam_that_slips_off_a_thing_is_capped():
     assert observer.observe(Estimate(0, 0, 0), sensors(step=10))[204] == 1.0
 
 
-def test_the_radar_and_the_car_come_last():
-    """Radar distance and closing speed, then speed, steering, acceleration, turning rate."""
+def test_the_radar_the_signal_and_the_car_come_last():
+    """Radar distance and closing speed; how far the next stop line is and how red; then speed,
+    steering, acceleration and turning rate."""
     estimate = Estimate(0, 0, 0, speed=10, yaw_rate=0.5, accel=-4, steer=0.3)
-    numbers = Observer(EAST, CarParams()).observe(estimate, sensors(distance=60, closing=20))
-    assert numbers[384:] == pytest.approx([0.5, 0.5, 0.5, 0.5, -0.5, 0.5])
+    seen = sensors(distance=60, closing=20, line=25, red=1.0)
+    numbers = Observer(EAST, CarParams()).observe(estimate, seen)
+    assert numbers[384:] == pytest.approx([0.5, 0.5, 0.25, 1.0, 0.5, 0.5, -0.5, 0.5])

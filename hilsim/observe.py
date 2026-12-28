@@ -1,4 +1,4 @@
-"""What a learned planner sees (D17): 390 numbers from -1 to 1, all relative to the car.
+"""What a learned planner sees (D17): 392 numbers from -1 to 1, all relative to the car.
 
 Nothing here is a map position, so what is learned on one road works on every road.
 """
@@ -29,13 +29,16 @@ class Observer:
         self.changes: list[float] = []  # m/s for each beam, + when the gap grows
 
     def observe(self, estimate: Estimate, sensors: list) -> list[float]:
-        """Return the 390 inputs for the latest readings."""
+        """Return the 392 inputs for the latest readings."""
         by_name = {sensor.name: sensor for sensor in sensors}
         numbers = self.route_ahead(estimate)
         numbers += self.lidar(by_name["lidar"])
         radar = by_name["radar"]
         numbers.append(radar.reading["distance"] / radar.max_range)
         numbers.append(radar.reading["closing_speed"] / MAX_CLOSING)
+        signal = by_name["signal"]  # the next traffic light or stop sign
+        numbers.append(signal.reading["distance"] / signal.max_range)
+        numbers.append(signal.reading["red"])
         numbers.append(estimate.speed / self.params.top_speed)
         numbers.append(estimate.steer / self.params.max_steer)
         numbers.append(estimate.accel / MAX_ACCEL)

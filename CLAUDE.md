@@ -10,14 +10,14 @@ A self-driving car simulator that will use a real STM32 board as its safety comp
 ## How a run flows
 map file (YAML) → `load_map` → `World` → each 0.01 s step: sensors → `Estimate` (where the car thinks it is) → planner gives a path → tracker gives `Controls` (gas, brake, steering) → car moves → collisions checked → until the car arrives, hits something, leaves the road or runs out of time.
 
-Every driver is a planner plus the same tracker, which is not learned. A path is 16 points of (metres ahead, metres left, speed) seen from the car, half a second apart. A planner uses the estimate and the sensors, never the car's true position. The learned planner will read the 390 numbers from `observe.py` and be trained to raise `score.py`.
+Every driver is a planner plus the same tracker, which is not learned. A path is 16 points of (metres ahead, metres left, speed) seen from the car, half a second apart. A planner uses the estimate and the sensors, never the car's true position. The learned planner will read the 392 numbers from `observe.py` and be trained to raise `score.py`.
 
 ## Layout
 | Path | What it holds |
 |---|---|
 | `hilsim/world.py`, `car.py`, `things.py` | The world and its fixed step, the car's motion, and everything else in the world (buildings, people, traffic, recorded tracks) |
 | `hilsim/path.py`, `geometry.py` | Polylines that roads and routes follow; 2D shape maths |
-| `hilsim/sensors.py` | Lidar, radar, GNSS, IMU and wheel speeds. A new sensor is one new subclass |
+| `hilsim/sensors.py` | Lidar, radar, GNSS, IMU, wheel speeds, and a camera that reads the next traffic light or stop sign. A new sensor is one new subclass |
 | `hilsim/mapfile.py` | Loads and checks map files |
 | `hilsim/estimate.py` | The car's own idea of its position, heading and speed, from its sensors |
 | `hilsim/drivers.py`, `tracker.py`, `drive.py` | `Driver` (planner + tracker) and the scripted planner; path to controls; the one way to drive a run, with or without the window |

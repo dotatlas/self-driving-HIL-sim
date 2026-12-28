@@ -105,7 +105,9 @@ def drive_errors(seed: int) -> tuple[list[float], float, float]:
     """Drive the town with the pose sensors only; return the position errors and worst others."""
     world = load_map(TOWN, seed)
     car = world.car
-    car.sensors = [s for s in car.sensors if s.name in ("gnss", "imu", "wheels")]  # much faster
+    car.sensors = [
+        s for s in car.sensors if s.name in ("gnss", "imu", "wheels", "signal")
+    ]  # much faster
     driver = DRIVERS["scripted"](world)
     estimate = driver.estimate
     position, heading, speed = [], 0.0, 0.0
