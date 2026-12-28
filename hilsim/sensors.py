@@ -33,12 +33,14 @@ class Sensor:
     yaw: float = 0.0  # rad the sensor is turned from the car's heading
     reading: Reading = field(default_factory=dict, init=False)
     last_step: int | None = field(default=None, init=False)
+    fresh: bool = field(default=False, init=False)  # measured on this step, not an old one
 
     def read(self, world: World) -> Reading:
         """Return the latest reading, measuring again only when the sensor is due."""
         if self.last_step is None or world.steps - self.last_step >= self.period_steps:
             self.reading = self.measure(world)
             self.last_step = world.steps
+        self.fresh = self.last_step == world.steps
         return self.reading
 
     def mount_pose(self, car: Car) -> tuple[float, float, float]:
