@@ -91,6 +91,16 @@ def test_radar_sees_a_walker_coming_toward_the_car():
     assert radar["closing_speed"] == pytest.approx(6.5, abs=0.5)
 
 
+def test_radar_feels_the_nose_swing_in_a_turn():
+    """Turning left at 1 rad/s, the bumper 3.6 m ahead of the rear axle moves left at 3.6 m/s."""
+    radar_sensor = Radar(speed_noise=0.0)
+    world = make_world([Obstacle(20, 2.5, 0, 0.5, 0.5)], sensors=[radar_sensor])
+    world.car.yaw_rate = 1.0
+    radar = world.sense()["radar"]
+    bearing = math.atan2(2.5, 20 - 2.25)  # the cone is 8 degrees to the left
+    assert radar["closing_speed"] == pytest.approx(3.6 * math.sin(bearing), abs=0.05)
+
+
 def test_radar_reports_nothing_when_clear_or_out_of_view():
     """An empty road, or a box 30 degrees off to the side, gives detected = 0."""
     for things in ([], [Obstacle(10, 6, 0, 1, 1)]):

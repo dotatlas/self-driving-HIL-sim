@@ -148,8 +148,11 @@ class Radar(Sensor):
             return {"detected": 0.0, "distance": self.max_range, "closing_speed": 0.0}
         distance, thing, bearing = nearest
         car, (vx, vy) = world.car, thing.velocity()
-        rel_x = car.speed * math.cos(car.heading) - vx
-        rel_y = car.speed * math.sin(car.heading) - vy
+        swing = car.yaw_rate * (
+            car.params.rear_axle + self.forward
+        )  # the nose moves left in a turn
+        rel_x = car.speed * math.cos(car.heading) - swing * math.sin(car.heading) - vx
+        rel_y = car.speed * math.sin(car.heading) + swing * math.cos(car.heading) - vy
         closing = rel_x * math.cos(bearing) + rel_y * math.sin(bearing)
         return {
             "detected": 1.0,
