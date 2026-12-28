@@ -27,6 +27,7 @@ from hilsim.hud import (  # noqa: E402
     stat_lines,
 )
 from hilsim.mapfile import load_map  # noqa: E402
+from hilsim.path import Path as Line  # noqa: E402
 from hilsim.view import (  # noqa: E402
     COLORS,
     GRASS,
@@ -42,6 +43,7 @@ from hilsim.view import (  # noqa: E402
     draw_world,
     load_sprites,
 )
+from hilsim.world import Road  # noqa: E402
 
 TOWN = Path(__file__).resolve().parent.parent / "maps" / "town.yaml"
 NO_LAYERS = dict.fromkeys(LAYERS, False)
@@ -112,6 +114,21 @@ def test_world_to_screen():
     assert camera.to_screen((10, 5)) == (400, 300)
     assert camera.to_screen((11, 5)) == (408, 300)
     assert camera.to_screen((10, 6)) == (400, 292)
+
+
+def test_the_whole_map_fits_and_coming_back_keeps_the_owner_s_zoom(world):
+    """F shows all of the map however big it is; F again is as close as it was before."""
+    camera = Camera(800, 600, zoom=8.0)
+    camera.zoom_by(2)
+    camera.follow = False
+    world.roads.append(Road(Line([(0, 0), (3000, 0)]), 7.0))
+    camera.update(world)
+    ends = [camera.to_screen(p) for road in world.roads for p in road.path.points]
+    assert all(0 < x < 800 and 0 < y < 600 for x, y in ends)
+    camera.zoom_by(2)  # the wheel does nothing here: the whole map is already shown
+    camera.follow = True
+    camera.update(world)
+    assert camera.zoom == 16
 
 
 def test_the_details_list_true_values_then_sensors_and_worst_cases_fit(world):

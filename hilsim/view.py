@@ -77,6 +77,10 @@ class Camera:
     center: Point = (0.0, 0.0)
     follow: bool = True  # True: keep the car in the middle; False: show the whole map
 
+    def __post_init__(self) -> None:
+        """Keep the zoom for following the car apart: the whole-map view sets its own."""
+        self.follow_zoom = self.zoom
+
     def to_screen(self, p: Point) -> tuple[int, int]:
         """Return the pixel for a world point. The screen's y points down, so north is flipped."""
         x = (p[0] - self.center[0]) * self.zoom + self.width / 2
@@ -86,18 +90,19 @@ class Camera:
     def update(self, world: World) -> None:
         """Centre on the car when following, else fit the whole map. Called once per frame."""
         if self.follow:
-            self.center = (world.car.x, world.car.y)
+            self.center, self.zoom = (world.car.x, world.car.y), self.follow_zoom
             return
         points = [p for road in world.roads for p in road.path.points]
         points += [c for thing in world.things for c in thing.corners()]
         xs, ys = [p[0] for p in points], [p[1] for p in points]
         self.center = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
         span = max((max(xs) - min(xs)) / self.width, (max(ys) - min(ys)) / self.height)
-        self.zoom = min(ZOOM_LIMITS[1], max(ZOOM_LIMITS[0], 0.9 / span))
+        self.zoom = min(ZOOM_LIMITS[1], 0.9 / span)  # no lower limit: all of the map must fit
 
     def zoom_by(self, factor: float) -> None:
-        """Zoom in (factor > 1) or out, within the limits. The mouse wheel calls it."""
-        self.zoom = min(ZOOM_LIMITS[1], max(ZOOM_LIMITS[0], self.zoom * factor))
+        """Zoom in (factor > 1) or out while following the car. The mouse wheel calls it."""
+        if self.follow:
+            self.follow_zoom = min(ZOOM_LIMITS[1], max(ZOOM_LIMITS[0], self.follow_zoom * factor))
 
 
 def load_sprites(folder: FilePath) -> dict[str, pygame.Surface]:
