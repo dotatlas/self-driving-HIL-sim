@@ -3,7 +3,6 @@
 It reads the clock to pace frames, which the simulation itself never does.
 """
 
-import importlib.util
 import os
 from pathlib import Path as FilePath
 
@@ -45,7 +44,11 @@ SETTINGS = ("map", "scene", "scripted", "trained", "seed", "speed", "start")
 
 def waymo_ready() -> bool:
     """Return True when protobuf is installed (uv sync --group waymo), so scenes can be imported."""
-    return importlib.util.find_spec("google.protobuf") is not None
+    try:
+        import google.protobuf  # noqa: F401
+    except ImportError:
+        return False
+    return True
 
 
 class Window:

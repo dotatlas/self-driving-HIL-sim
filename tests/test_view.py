@@ -442,12 +442,12 @@ def test_the_import_button_waits_for_a_file_then_imports(tmp_path, monkeypatch):
     import hilsim.waymo
     import hilsim.window
 
+    monkeypatch.setattr(hilsim.window, "waymo_ready", lambda: True)  # as if protobuf is installed
     window = scene_window(tmp_path, scenes=0)
     assert not window.import_ready() and "data" in window.import_label()
     window.settings_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_i, unicode="i"))
     assert window.scenes == []
     window = scene_window(tmp_path / "with", scenes=0, files=1)
-    monkeypatch.setattr(hilsim.window, "waymo_ready", lambda: True)
 
     def fake_import(data, out, progress):
         write_scenes(out, 2)
@@ -496,3 +496,12 @@ def test_only_things_near_the_car_get_a_tag(world):
     near = pygame.Surface((1920, 1080))
     draw_world(near, world, camera, {}, layers, font)
     assert count(near, TEXT) > count(far, TEXT)
+
+
+def test_without_protobuf_the_import_button_says_what_to_install(tmp_path, monkeypatch):
+    """With no waymo group installed the button is greyed and names the command."""
+    import hilsim.window
+
+    monkeypatch.setattr(hilsim.window, "waymo_ready", lambda: False)
+    window = scene_window(tmp_path, scenes=0, files=1)
+    assert not window.import_ready() and "uv sync --group waymo" in window.import_label()
