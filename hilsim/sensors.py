@@ -53,14 +53,23 @@ class Sensor:
         raise NotImplementedError
 
 
-def edges_in_range(world: World, origin: Point, max_range: float) -> list[Edge]:
-    """Return the edges of every thing that could be within max_range of origin."""
+def edges_in_range(
+    world: World, origin: Point, max_range: float, heading: float = 0.0, fov: float = math.pi
+) -> list[Edge]:
+    """Return the edges of every thing that could be within max_range of origin and within fov
+    (half-width, rad) of heading. The lidar looks all round; the radar only ahead."""
     edges = []
     for thing in world.things:
         if not thing.present:
             continue
-        if math.dist(origin, (thing.x, thing.y)) - (thing.length + thing.width) / 2 > max_range:
+        size = (thing.length + thing.width) / 2  # more than the distance to any corner
+        gap = math.dist(origin, (thing.x, thing.y))
+        if gap - size > max_range:
             continue
+        if fov < math.pi and gap > size:  # skip things clearly outside the cone
+            bearing = math.atan2(thing.y - origin[1], thing.x - origin[0]) - heading
+            if abs(math.remainder(bearing, math.tau)) > fov + math.asin(size / gap):
+                continue
         corners = thing.corners()
         edges += [(corners[i], corners[(i + 1) % 4], thing) for i in range(4)]
     return edges
@@ -127,7 +136,7 @@ class Radar(Sensor):
     def measure(self, world: World) -> Reading:
         """Return detected (0 or 1), distance and closing_speed (> 0 when the gap shrinks)."""
         x, y, heading = self.mount_pose(world.car)
-        edges = edges_in_range(world, (x, y), self.max_range)
+        edges = edges_in_range(world, (x, y), self.max_range, heading, self.fov)
         self.fan, nearest = [], None
         for i in range(self.rays):
             bearing = heading + self.fov * (2 * i / (self.rays - 1) - 1)

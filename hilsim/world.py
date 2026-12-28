@@ -25,6 +25,17 @@ class Road:
     width: float
     lanes: int = 1  # each way
     one_way: bool = False
+    box: tuple[float, float, float, float] = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        """Store the box around the centre line, so far-away roads are skipped quickly."""
+        xs, ys = [x for x, _ in self.path.points], [y for _, y in self.path.points]
+        self.box = (min(xs), min(ys), max(xs), max(ys))
+
+    def near(self, p: Point, margin: float) -> bool:
+        """Return True when p is within margin of the box around the centre line."""
+        x0, y0, x1, y1 = self.box
+        return x0 - margin <= p[0] <= x1 + margin and y0 - margin <= p[1] <= y1 + margin
 
     @property
     def lane_width(self) -> float:
@@ -45,7 +56,8 @@ class Road:
 
     def contains(self, p: Point) -> bool:
         """Return True when p is within half the road's width of its centre line."""
-        return self.path.project(p)[1] <= self.width / 2
+        half = self.width / 2
+        return self.near(p, half) and self.path.project(p)[1] <= half
 
 
 @dataclass(frozen=True)
@@ -106,7 +118,10 @@ class World:
         hit = next(
             (t for t in self.things if t.present and rects_overlap(corners, t.corners())), None
         )
-        off_road = not all(any(road.contains(c) for road in self.roads) for c in corners)
+        reach = math.hypot(self.car.params.length, self.car.params.width) / 2  # centre to corner
+        here = (self.car.x, self.car.y)
+        nearby = [road for road in self.roads if road.near(here, road.width / 2 + reach)]
+        off_road = not all(any(road.contains(c) for road in nearby) for c in corners)
         position = (self.car.x, self.car.y)
         arrived = math.dist(position, self.destination) <= ARRIVAL_RADIUS
         progress, lane_offset = self.route.locate(position)
@@ -119,7 +134,8 @@ class World:
         than 90 degrees away from the lane's direction.
         """
         position = (self.car.x, self.car.y)
-        found = [(road, *road.path.locate(position)) for road in self.roads]
+        nearby = [road for road in self.roads if road.near(position, 10.0)] or self.roads
+        found = [(road, *road.path.locate(position)) for road in nearby]
         road, along, side = min(found, key=lambda f: abs(f[2]))
         if road.one_way:
             return math.cos(self.car.heading - road.path.at(along)[2]) < 0

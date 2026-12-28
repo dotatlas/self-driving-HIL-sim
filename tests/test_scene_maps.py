@@ -132,3 +132,12 @@ def test_the_scripted_driver_arrives_on_the_scene_and_names_what_it_hits(tmp_pat
     driver = DRIVERS["scripted"](world)
     endings = [drive_step(world, driver) for _ in range(100)]
     assert "hit a cyclist" in endings
+
+
+def test_a_corner_in_a_lane_whose_centre_line_is_far_from_the_car_is_on_the_road():
+    """The car's front corners sit in a crossing lane whose centre line is 4 m from the car's
+    centre: the road check must still find that lane (it skips only lanes out of reach)."""
+    behind = Road(Path([(-10, 0), (0, 0)]), 3.7, one_way=True)
+    crossing = Road(Path([(4, -10), (4, 10)]), 3.7, one_way=True)
+    world = World([behind, crossing], [], Car(0, 0, 0), behind.path, (-9, 0))
+    assert not world.check().off_road
