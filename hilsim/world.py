@@ -13,6 +13,7 @@ DT = 0.01  # s per step (D10)
 ARRIVAL_RADIUS = 4.0  # m from the destination
 LANE_SLACK = 0.3  # m a corner may pass a recorded lane's edge: they are all drawn equally wide
 OFF_ROAD_LIMIT_S = 2.0  # a run ends after this long off the road without a break
+STANDING_SPEED = 0.1  # m/s; slower than this, the car counts as standing still
 TIME_LIMIT_S = 180.0  # a kill switch for a car that is stuck, far longer than any run needs
 
 

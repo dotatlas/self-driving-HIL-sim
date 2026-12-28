@@ -1,10 +1,12 @@
 """Tests for driving a run: the headless command, and the same run with or without the window."""
 
+import math
 import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
 import draw_run
+import pytest
 
 from hilsim.__main__ import main
 from hilsim.drive import DRIVERS, drive_headless, drive_step
@@ -56,6 +58,40 @@ def test_hitting_a_vehicle_ends_the_run():
     car = world.car
     world.things.append(Vehicle.on_lane(Line([(car.x, car.y), (car.x + 50, car.y)]), 0.0))
     assert drive_step(world, DRIVERS["scripted"](world)) == "hit a vehicle"
+
+
+def ending_of_a_hit(thing, speed: float) -> str:
+    """Return how the run ends when our car drives east at a speed, already touching the thing."""
+    world = load_map(TOWN, seed=1)
+    world.car.speed, world.things = speed, [thing]
+    return drive_step(world, DRIVERS["scripted"](world))
+
+
+def moving(kind: str, dx: float, dy: float, vx: float, vy: float) -> Replay:
+    """Return a recorded road user at a place seen from our car's start, with its velocity."""
+    car = load_map(TOWN, seed=1).car
+    size = (4.5, 1.8) if kind == "vehicle" else (0.5, 0.5)
+    here = [car.x + dx, car.y + dy, math.atan2(vy, vx), vx, vy]
+    return Replay.from_states(kind, *size, [here] * 9)
+
+
+@pytest.mark.parametrize(
+    ("thing", "speed", "ending"),
+    [
+        (moving("vehicle", -4.4, 0, 8, 0), 5.0, "hit by a vehicle"),  # it drove into our back
+        (moving("vehicle", -4.4, 0, 3, 0), 5.0, "hit a vehicle"),  # slower than us: it did not
+        (moving("vehicle", 4.4, 0, 3, 0), 5.0, "hit a vehicle"),  # we drove into its back
+        (moving("vehicle", 4.4, 0, -8, 0), 5.0, "hit a vehicle"),  # head-on
+        (moving("vehicle", 0, 3.0, 0, -5), 5.0, "hit a vehicle"),  # across our path, from the side
+        (moving("vehicle", 0, 3.0, 0, -5), 0.0, "hit by a vehicle"),  # the same, but we stood still
+        (moving("pedestrian", 2.4, 0, -1, 0), 0.0, "hit by a pedestrian"),  # walked into us
+        (moving("pedestrian", 2.4, 0, -1, 0), 1.0, "hit a pedestrian"),
+        (moving("vehicle", 4.4, 0, 0, 0), 0.0, "hit a vehicle"),  # parked things hit nobody
+    ],
+)
+def test_who_hit_whom(thing, speed, ending):
+    """A car that drives into our back, or into our standing car, is not our driver's fault."""
+    assert ending_of_a_hit(thing, speed) == ending
 
 
 def test_the_picture_of_a_run_shows_traffic_by_its_colour():

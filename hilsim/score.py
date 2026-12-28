@@ -1,7 +1,7 @@
 """The score of a run (D18): what the learned driver is trained to raise, each rule on its own.
 
 Reaching the goal is worth 100. A hit costs more than a whole route earns, by who gets hurt:
-human life first, then damage to our car.
+human life first, then damage to our car. Being hit through no fault of our own costs nothing.
 """
 
 from hilsim.world import World
@@ -18,6 +18,9 @@ ENDING_COST = {
     "drove on the sidewalk": 200.0,
     "hit an obstacle": 100.0,
     "left the road": 100.0,
+    "hit by a pedestrian": 0.0,  # not our driver's fault: see drive.drove_into_us
+    "hit by a cyclist": 0.0,
+    "hit by a vehicle": 0.0,
     "arrived": 0.0,
     "timeout": 0.0,
     "stopped": 0.0,  # the owner left the run

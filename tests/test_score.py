@@ -77,6 +77,13 @@ def test_everything_that_can_be_hit_has_a_cost(world, thing):
     assert ending.startswith("hit ") and ENDING_COST[ending] >= 100
 
 
+@pytest.mark.parametrize("kind", REPLAY_KINDS)
+def test_being_hit_costs_nothing(world, kind):
+    """Recorded traffic cannot react to our car, so its mistakes are not our driver's."""
+    world.progress = (world.start_progress + world.route.length) / 2
+    assert score(world, f"hit by a {kind}") == pytest.approx(50)
+
+
 def test_the_best_run_with_a_hit_loses_to_a_run_that_barely_moves(world):
     """Hitting even a cone at the very end scores below a clean run that got nowhere."""
     world.progress, world.time = world.route.length, 10.0

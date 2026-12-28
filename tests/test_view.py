@@ -15,9 +15,12 @@ from hilsim.car import Controls  # noqa: E402
 from hilsim.drive import DRIVERS, drive_step  # noqa: E402
 from hilsim.estimate import Estimate  # noqa: E402
 from hilsim.hud import (  # noqa: E402
+    BAD,
+    NEUTRAL,
     RunInfo,
     direction_word,
     drive_lines,
+    ending_color,
     ending_title,
     estimate_lines,
     layer_lines,
@@ -163,6 +166,9 @@ def test_the_run_line_and_ending_titles_read_plainly(world):
     assert ending_title("arrived") == "Arrived at the goal"
     assert ending_title("hit a pedestrian") == "Hit a pedestrian"
     assert ending_title("timeout") == "Gave up after 180 s"
+    assert ending_title("hit by a vehicle") == "Hit by a vehicle"
+    assert ending_color("hit a vehicle") == ending_color("hit an obstacle") == BAD
+    assert ending_color("hit by a vehicle") == NEUTRAL  # not our fault, so not red
 
 
 def test_a_score_just_below_zero_reads_0(world):

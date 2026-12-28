@@ -79,8 +79,8 @@ def ending_title(ending: str) -> str:
 
 
 def ending_color(ending: str):
-    """Return green for arrived, red for a hit, yellow for anything else."""
-    return GOOD if ending == "arrived" else BAD if ending.startswith("hit") else NEUTRAL
+    """Return green for arrived, red when we hit something, yellow for anything else."""
+    return GOOD if ending == "arrived" else BAD if ending.startswith("hit a") else NEUTRAL
 
 
 def run_line(world: World, info: RunInfo) -> str:
