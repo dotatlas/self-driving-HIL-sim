@@ -25,11 +25,13 @@ from hilsim.mapfile import load_map  # noqa: E402
 from hilsim.view import (  # noqa: E402
     COLORS,
     GRASS,
+    LANE_MARK,
     LAYER_COLORS,
     LAYERS,
     NAMES,
     ROAD,
     SIDEWALK,
+    TEXT,
     Camera,
     draw_world,
     load_sprites,
@@ -354,3 +356,143 @@ def test_the_details_show_the_lane_facts(world):
     assert rows["lane offset"].endswith("m") and rows["side of road"] == "own side"
     world.car.y = 1.0
     assert dict(stat_lines(world))["side of road"] == "WRONG SIDE"
+
+
+def write_scenes(folder: Path, count: int) -> None:
+    """Write count small imported-scene maps (a lane, a cyclist, a yellow line) into folder."""
+    import yaml
+
+    folder.mkdir(parents=True, exist_ok=True)
+    for n in range(count):
+        data = {
+            "name": f"waymo validation-00000-{n:03d} (id{n})",
+            "sidewalk_width": 0.0,
+            "lanes": [{"width": 3.7, "points": [[-10, 0], [100, 0]]}],
+            "markings": [{"kind": "yellow", "dashed": True, "points": [[-10, 1.85], [100, 1.85]]}],
+            "replays": [
+                {"kind": "cyclist", "length": 1.8, "width": 0.6, "states": [[12, 0, 0, 0, 0]] * 81},
+                {"kind": "vehicle", "length": 4.5, "width": 1.8, "states": [None] * 81},
+            ],
+            "start": {"x": 0, "y": 0, "heading": 0, "speed": 5},
+            "destination": {"x": 40, "y": 0},
+            "route": [[0, 0], [40, 0]],
+            "time_limit": 8.0,
+        }
+        (folder / f"waymo-validation-00000-{n:03d}.yaml").write_text(yaml.safe_dump(data))
+
+
+def test_scenes_draw_lines_and_replays_by_kind_and_skip_absent_ones(tmp_path):
+    """A scene draws its yellow line and its cyclist; a replay that is not seen draws nothing."""
+    write_scenes(tmp_path, 1)
+    world = load_map(tmp_path / "waymo-validation-00000-000.yaml", seed=1)
+    world.sense()
+    surface = pygame.Surface((800, 600))
+    draw_world(surface, world, Camera(800, 600, zoom=10.0), {}, NO_LAYERS)
+    assert count(surface, LANE_MARK) > 0 and count(surface, COLORS["cyclist"]) > 0
+    assert count(surface, COLORS["vehicle"]) == 0  # the vehicle is never seen
+    assert NAMES["cyclist"] == "cyclist"
+
+
+def scene_window(tmp_path, scenes: int, files: int = 0):
+    """Return a window whose imported scenes and Waymo files are in tmp_path."""
+    from hilsim.window import Window
+
+    write_scenes(tmp_path / "local", scenes)
+    (tmp_path / "data").mkdir()
+    for n in range(files):
+        (tmp_path / "data" / f"validation.tfrecord-0000{n}-of-00150").write_bytes(b"")
+    return Window(TOWN, seed=1, speed=1.0, scenes=tmp_path / "local", data=tmp_path / "data")
+
+
+def test_the_scene_row_is_greyed_until_scenes_are_imported(tmp_path):
+    """With no scenes the map row offers only the town and the scene row says to import."""
+    window = scene_window(tmp_path, scenes=0)
+    assert not window.can_change("map", 1) and not window.row_enabled("scene")
+    assert dict(window.settings_rows())["waymo scene"] == "none imported: press Import"
+    window.draw_settings()
+
+
+def test_a_scene_is_picked_with_the_arrows_or_by_typing_and_then_driven(tmp_path):
+    """The map row moves to the Waymo scenes; typing part of a name jumps to that scene."""
+    from hilsim.window import SETTINGS
+
+    window = scene_window(tmp_path, scenes=3)
+    window.change("map", 1)
+    assert window.row_enabled("scene")
+    window.selected = SETTINGS.index("scene")
+    for key in (pygame.K_0, pygame.K_0, pygame.K_2):
+        window.settings_event(pygame.event.Event(pygame.KEYDOWN, key=key, unicode=chr(key)))
+    assert window.scene_file().name == "waymo-validation-00000-002.yaml"
+    assert window.settings_rows()[SETTINGS.index("scene")] == (
+        'waymo scene  "002"',
+        "validation-00000-002  (3 of 3)",
+    )
+    window.draw_settings()
+    window.start_run()
+    assert window.world.name.startswith("waymo validation-00000-002")
+    window.draw_run()
+    window.in_settings = True
+    window.settings_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_BACKSPACE, unicode=""))
+    assert window.typed == "00" and window.scene_index == 0  # searches again from the top
+
+
+def test_the_import_button_waits_for_a_file_then_imports(tmp_path, monkeypatch):
+    """Greyed with the folder named until a Waymo file is there; then it imports and the
+    scene row comes alive."""
+    import hilsim.waymo
+    import hilsim.window
+
+    window = scene_window(tmp_path, scenes=0)
+    assert not window.import_ready() and "data" in window.import_label()
+    window.settings_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_i, unicode="i"))
+    assert window.scenes == []
+    window = scene_window(tmp_path / "with", scenes=0, files=1)
+    monkeypatch.setattr(hilsim.window, "waymo_ready", lambda: True)
+
+    def fake_import(data, out, progress):
+        write_scenes(out, 2)
+        progress(1, 1)
+        return {"imported": 2}
+
+    monkeypatch.setattr(hilsim.waymo, "import_all", fake_import)
+    assert window.import_ready()
+    window.settings_event(
+        pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=window.import_rect().center)
+    )
+    assert len(window.scenes) == 2 and "2 scenes" in window.import_label()
+    assert window.can_change("map", 1)
+
+
+@pytest.mark.parametrize("height", [1080, 2160])
+def test_the_longest_scene_name_and_import_text_fit_their_boxes(tmp_path, height):
+    """The worst-case scene row, its typed label and the Import button's longest text fit."""
+    from hilsim.window import SCENE_NAME_CHARS, SETTINGS
+
+    window = scene_window(tmp_path, scenes=1)
+    window.screen = pygame.display.set_mode((height * 16 // 9, height))
+    window.set_fonts()
+    row = window.settings_rects()[SETTINGS.index("scene")]
+    left, right = window.arrow_rects(row)
+    value = window.font.size("training_20s-00999-286  (286 of 286)")[0]
+    label = window.font.size('waymo scene  "' + "9" * SCENE_NAME_CHARS + '"')[0]
+    assert value < right.left - left.right and label < left.left - row.left
+    button = window.font.size("Import Waymo scenes  (needs: uv sync --group waymo)")[0]
+    assert button < window.import_rect().width
+
+
+def test_only_things_near_the_car_get_a_tag(world):
+    """A thing far from the car is drawn but not named, so a busy scene stays readable."""
+    from hilsim.view import LABEL_RANGE_M
+
+    pygame.font.init()
+    font = make_font(1080)
+    thing = next(t for t in world.things if NAMES.get(type(t).__name__.lower()) == "pedestrian")
+    camera = Camera(1920, 1080, center=(thing.x, thing.y), follow=False)
+    layers = {**NO_LAYERS, "labels": True}
+    world.car.x, world.car.y = thing.x, thing.y + LABEL_RANGE_M + 5  # its own tag stays clear
+    far = pygame.Surface((1920, 1080))
+    draw_world(far, world, camera, {}, layers, font)
+    world.car.y = thing.y + 10
+    near = pygame.Surface((1920, 1080))
+    draw_world(near, world, camera, {}, layers, font)
+    assert count(near, TEXT) > count(far, TEXT)

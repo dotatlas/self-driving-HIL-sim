@@ -23,6 +23,8 @@ GRASS = (230, 234, 225)
 SIDEWALK = (206, 212, 218)
 ROAD = (73, 80, 87)
 LANE_MARK = (250, 176, 5)  # yellow dashes: the centre line between the two directions
+MARKING_COLORS = {"yellow": LANE_MARK, "white": (248, 249, 250), "edge": (173, 181, 189)}
+MARKING_COLORS["crosswalk"] = (248, 249, 250)
 # The things that matter, loud. Each colour means one thing.
 COLORS = {
     "building": (173, 181, 189),
@@ -30,6 +32,7 @@ COLORS = {
     "pedestrian": (28, 126, 214),
     "car": (248, 249, 250),
     "vehicle": (156, 54, 181),  # other traffic
+    "cyclist": (184, 115, 51),
 }
 OUTLINE = (33, 37, 41)
 RING = (248, 249, 250)  # the white ring around a walker
@@ -44,10 +47,12 @@ LAYER_COLORS["labels"] = (248, 249, 250)  # the name tags over things
 LAYERS = {"route": True, "lidar": True, "radar": True, "gnss": False, "labels": True}  # at start
 NAMES = {"pedestrian": "pedestrian", "obstacle": "obstacle", "building": "building", "car": "car"}
 NAMES["vehicle"] = "vehicle"
+NAMES["cyclist"] = "cyclist"
 BUILDING_NAME = (110, 118, 126)  # a building's name sits quietly inside it
 GOAL = LAYER_COLORS["route"]
 RADAR_TARGET = (11, 114, 133)
 RADAR_ALPHA = 40  # of 255: the radar's wedge is faint so the road shows through
+LABEL_RANGE_M = 30.0  # only things this near the car get a name tag: a busy street stays readable
 MIN_MARK_PX = 12  # walkers and cones never shrink below this radius (at 1080p)
 SPRITE_NAMES = tuple(COLORS)
 ZOOM_LIMITS = (2.0, 40.0)  # px per m
@@ -116,13 +121,17 @@ def draw_world(
         draw_band(surface, camera, road.path, road.width + 2 * world.sidewalk_width, SIDEWALK)
     for road in world.roads:
         draw_band(surface, camera, road.path, road.width, ROAD)
-        draw_dashes(surface, camera, road.path, max(1, round(px)))
+        if not road.one_way:  # a one-way lane's lines come from its markings
+            draw_dashes(surface, camera, road.path, max(1, round(px)))
+    for marking in world.markings:
+        draw_marking(surface, camera, marking, px)
     if layers.get("route"):
         route = [camera.to_screen(p) for p in world.route.points]
         width = max(round(3 * px), round(0.6 * camera.zoom))
         pygame.draw.lines(surface, LAYER_COLORS["route"], False, route, width)
     for thing in world.things:
-        draw_thing(surface, camera, thing, sprites, px)
+        if thing.present:
+            draw_thing(surface, camera, thing, sprites, px)
     draw_car(surface, camera, world, sprites, px)
     for sensor in world.car.sensors:
         draw = SENSOR_LAYERS.get(type(sensor))
@@ -140,13 +149,24 @@ def draw_band(surface, camera: Camera, path: Path, width_m: float, color) -> Non
     pygame.draw.polygon(surface, color, [camera.to_screen(p) for p in left + right[::-1]])
 
 
-def draw_dashes(surface, camera: Camera, path: Path, width: int, dash_m: float = 3.0) -> None:
-    """Draw the dashed centre line: 3 m painted, 3 m gap."""
+def draw_dashes(
+    surface, camera: Camera, path: Path, width: int, dash_m: float = 3.0, color=LANE_MARK
+) -> None:
+    """Draw a dashed line along a path: 3 m painted, 3 m gap (the town's yellow centre line)."""
     along = 0.0
     while along < path.length:
         a, b = path.at(along)[:2], path.at(min(along + dash_m, path.length))[:2]
-        pygame.draw.line(surface, LANE_MARK, camera.to_screen(a), camera.to_screen(b), width)
+        pygame.draw.line(surface, color, camera.to_screen(a), camera.to_screen(b), width)
         along += 2 * dash_m
+
+
+def draw_marking(surface, camera: Camera, marking, px: float) -> None:
+    """Draw a recorded scene's lane line (dashed or solid, white or yellow), kerb or crosswalk."""
+    color, width = MARKING_COLORS[marking.kind], max(1, round(px))
+    if marking.dashed:
+        draw_dashes(surface, camera, Path(marking.points), width, color=color)
+        return
+    pygame.draw.lines(surface, color, False, [camera.to_screen(p) for p in marking.points], width)
 
 
 def draw_box(surface, camera: Camera, corners: list[Point], heading: float, kind: str, sprites):
@@ -171,8 +191,8 @@ def draw_thing(surface, camera: Camera, thing: Thing, sprites, px: float) -> Non
     Walkers and cones keep a minimum size, so they stay visible when zoomed out.
     shortcut: every obstacle is drawn as a cone; draw footprints when maps get big obstacles.
     """
-    kind = type(thing).__name__.lower()
-    if kind == "vehicle":
+    kind = kind_of(thing)
+    if kind in ("vehicle", "cyclist"):
         draw_car_shape(surface, camera, thing, thing.length, kind, sprites, px)
         return
     if kind == "building" or kind in sprites:
@@ -191,6 +211,11 @@ def draw_thing(surface, camera: Camera, thing: Thing, sprites, px: float) -> Non
     pygame.draw.polygon(surface, OUTLINE, cone, max(1, round(2 * px)))
 
 
+def kind_of(thing: Thing) -> str:
+    """Return what a thing is, for its colour and name: a replay says; others by their class."""
+    return getattr(thing, "kind", type(thing).__name__.lower())
+
+
 def mark_size(thing: Thing, camera: Camera, px: float) -> float:
     """Return the radius in pixels of a walker's or cone's mark: true size, never below 12 px."""
     return max(MIN_MARK_PX * px, max(thing.length, thing.width) / 2 * camera.zoom)
@@ -199,15 +224,20 @@ def mark_size(thing: Thing, camera: Camera, px: float) -> float:
 def draw_labels(surface, camera: Camera, world: World, px: float, font) -> None:
     """Write each thing's name: a tag above walkers, cones and the car; quietly inside buildings.
 
-    A building's name shows only if it fits inside; a tag that would cover another is skipped.
+    Only things within LABEL_RANGE_M of the car get a tag. A building's name shows only if it
+    fits inside; a tag that would cover another is skipped.
     """
     car = world.car
     x, y = camera.to_screen((car.x, car.y))
     above = y - car.params.length / 2 * camera.zoom - 3 * px  # clear of the car at any heading
     taken = [tag(surface, font, NAMES["car"], x, round(above), camera.width, [])]
     for thing in world.things:
-        kind = type(thing).__name__.lower()
+        if not thing.present:
+            continue
+        kind = kind_of(thing)
         x, y = camera.to_screen((thing.x, thing.y))
+        if kind != "building" and math.dist((thing.x, thing.y), (car.x, car.y)) > LABEL_RANGE_M:
+            continue
         if kind == "building":
             name = font.render(NAMES[kind], True, BUILDING_NAME)
             corners = [pygame.Rect(camera.to_screen(c), (0, 0)) for c in thing.corners()]

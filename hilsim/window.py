@@ -3,6 +3,7 @@
 It reads the clock to pace frames, which the simulation itself never does.
 """
 
+import importlib.util
 import os
 from pathlib import Path as FilePath
 
@@ -27,31 +28,54 @@ from hilsim.hud import (  # noqa: E402
 from hilsim.mapfile import load_map  # noqa: E402
 from hilsim.pacing import SPEEDS, Pacer  # noqa: E402
 from hilsim.view import LAYERS, MUTED, PANEL, TEXT, Camera, draw_world, load_sprites  # noqa: E402
+from hilsim.waymo import PREFIX, waymo_files  # noqa: E402
 
 REPO = FilePath(__file__).resolve().parent.parent
 MAPS = REPO / "maps"
+SCENES = MAPS / "local"  # imported Waymo scenes (gitignored)
+DATA = REPO / "data" / "waymo"  # where the owner puts Waymo files (gitignored)
 SPRITES = REPO / "assets" / "sprites"
 FPS = 60
 DIM = (80, 86, 94)  # an arrow with no more options past it, or a button not ready yet
 ROW, ROW_SELECTED = (40, 44, 50), (48, 54, 62)
 ACCENT = (76, 110, 245)  # the Start button and the selected row's bar
-SETTINGS = ("map", "scripted", "trained", "seed", "speed", "start")
+SCENE_NAME_CHARS = 12  # the most a typed search keeps: enough for a shard and a scene number
+SETTINGS = ("map", "scene", "scripted", "trained", "seed", "speed", "start")
+
+
+def waymo_ready() -> bool:
+    """Return True when protobuf is installed (uv sync --group waymo), so scenes can be imported."""
+    return importlib.util.find_spec("google.protobuf") is not None
 
 
 class Window:
     """The 2D window: settings first, then a run drawn from above, until the owner quits."""
 
-    def __init__(self, map_file: FilePath, seed: int, speed: float) -> None:
-        """Open the window with the given settings preselected."""
+    def __init__(
+        self,
+        map_file: FilePath,
+        seed: int,
+        speed: float,
+        scenes: FilePath = SCENES,
+        data: FilePath = DATA,
+    ) -> None:
+        """Open the window with the given settings preselected; scenes and data are folders."""
         pygame.init()
         pygame.display.set_caption("auto-safety-hil-ecu")
         self.screen = pygame.display.set_mode((1600, 900), pygame.RESIZABLE)
         self.clock = pygame.time.Clock()
         self.set_fonts()
-        self.maps = sorted(MAPS.glob("*.yaml"))
+        self.maps = sorted(MAPS.glob("*.yaml"))  # the hand-made maps
+        self.scene_dir, self.data_dir = scenes, data
+        self.load_scenes()
+        self.scene_index, self.typed = 0, ""  # typed: what the owner typed to find a scene
+        self.importing, self.import_message = None, ""  # (done, total) while importing
         self.map_index = (
             self.maps.index(map_file.resolve()) if map_file.resolve() in self.maps else 0
         )
+        if map_file.resolve() in [s.resolve() for s in self.scenes]:
+            self.map_index = len(self.maps)  # the last map choice: the Waymo scenes
+            self.scene_index = [s.resolve() for s in self.scenes].index(map_file.resolve())
         self.scripted = True  # the checkbox: True runs the scripted driver
         self.trained = list(TRAINED)  # names of the trained drivers
         self.trained_index = 0
@@ -96,6 +120,78 @@ class Window:
 
     # --- settings ---
 
+    def load_scenes(self) -> None:
+        """Find the imported Waymo scenes, in name order."""
+        self.scenes = sorted(self.scene_dir.glob(f"{PREFIX}*.yaml"))
+
+    def on_scenes(self) -> bool:
+        """Return True when the map row is on the Waymo scenes (its last choice)."""
+        return self.map_index == len(self.maps)
+
+    def scene_file(self) -> FilePath:
+        """Return the chosen scene's map file."""
+        return self.scenes[self.scene_index]
+
+    def scene_value(self) -> str:
+        """Return the scene row's text: the chosen scene, what was typed, or why it is greyed."""
+        if not self.scenes:
+            return "none imported: press Import"
+        if not self.on_scenes():
+            return "set the map to waymo scenes"
+        name = self.scene_file().stem.removeprefix(PREFIX)
+        if self.typed and self.typed not in name:
+            return "no scene has that in its name"
+        return f"{name}  ({self.scene_index + 1} of {len(self.scenes)})"
+
+    def type_scene(self, event) -> None:
+        """Add a typed letter or digit (or Backspace) and jump to the first scene that matches."""
+        if event.key == pygame.K_BACKSPACE:
+            self.typed = self.typed[:-1]
+        elif event.unicode and (event.unicode.isalnum() or event.unicode == "-"):
+            self.typed = (self.typed + event.unicode)[:SCENE_NAME_CHARS]
+        names = [s.stem.removeprefix(PREFIX) for s in self.scenes]
+        match = next((i for i, name in enumerate(names) if self.typed in name), None)
+        if self.typed and match is not None:
+            self.scene_index = match
+
+    def import_ready(self) -> bool:
+        """Return True when the Import button can run: protobuf installed and a Waymo file there."""
+        return waymo_ready() and bool(waymo_files(self.data_dir)) and self.importing is None
+
+    def import_label(self) -> str:
+        """Return the Import button's text: progress, the result, or what it is waiting for."""
+        if self.importing:
+            done, total = self.importing
+            return f"Importing Waymo scenes...  {done} of {total}"
+        if not waymo_ready():
+            return "Import Waymo scenes  (needs: uv sync --group waymo)"
+        files = waymo_files(self.data_dir)
+        if not files:
+            return "Import Waymo scenes  (put a Waymo file in data/waymo/)"
+        if self.import_message:
+            return f"{self.import_message}  (press to import again)"
+        return f"Import Waymo scenes  ({len(files)} file{'s' if len(files) > 1 else ''})"
+
+    def run_import(self) -> None:
+        """Turn every Waymo file into scene maps, drawing the progress, then list the scenes."""
+        import hilsim.waymo as waymo  # looked up here so a test can swap import_all
+
+        def progress(done: int, total: int) -> None:
+            """Redraw the settings with the progress, and keep the window answering."""
+            self.importing = (done, total)
+            self.draw_settings()
+            pygame.display.flip()
+            pygame.event.pump()
+
+        self.importing = (0, 1)
+        try:
+            results = waymo.import_all(self.data_dir, self.scene_dir, progress)
+        finally:
+            self.importing = None
+        self.load_scenes()
+        self.scene_index, self.typed = 0, ""
+        self.import_message = f"{results.get('imported', 0)} scenes imported"
+
     def settings_rows(self) -> list[tuple[str, str]]:
         """Return the settings rows: (label, value); the last row is the Start button."""
         speed = "max" if self.pacer.speed == float("inf") else f"{self.pacer.speed:g}x"
@@ -109,14 +205,23 @@ class Window:
         return [
             (
                 "map",
-                f"{self.maps[self.map_index].stem}  ({self.map_index + 1} of {len(self.maps)})",
+                f"{self.map_name()}  ({self.map_index + 1} of {self.map_count()})",
             ),
+            (f'waymo scene  "{self.typed}"' if self.typed else "waymo scene", self.scene_value()),
             ("scripted driver", "on" if self.scripted else "off"),
             ("trained driver", trained),
             ("seed", str(self.seed)),
             ("playback speed", speed),
             (start, ""),
         ]
+
+    def map_count(self) -> int:
+        """Return how many map choices there are: the hand-made maps, then the Waymo scenes."""
+        return len(self.maps) + (1 if self.scenes else 0)
+
+    def map_name(self) -> str:
+        """Return the map row's text."""
+        return "waymo scenes" if self.on_scenes() else self.maps[self.map_index].stem
 
     def driver_name(self) -> str | None:
         """Return the chosen driver: scripted when ticked, else the trained one, or None."""
@@ -125,13 +230,18 @@ class Window:
         return self.trained[self.trained_index] if self.trained else None
 
     def row_enabled(self, row: str) -> bool:
-        """Return False for a greyed-out row: the trained driver while scripted is ticked."""
+        """Return False for a greyed-out row: the trained driver while scripted is ticked, and the
+        scene row unless the map row is on the Waymo scenes."""
+        if row == "scene":
+            return self.on_scenes()
         return not (row == "trained" and self.scripted)
 
     def can_change(self, row: str, step: int) -> bool:
         """Return True if the setting has another option that way. Lists stop at their ends."""
         if row == "map":
-            return 0 <= self.map_index + step < len(self.maps)
+            return 0 <= self.map_index + step < self.map_count()
+        if row == "scene":
+            return self.on_scenes() and 0 <= self.scene_index + step < len(self.scenes)
         if row == "trained":
             return self.row_enabled(row) and 0 <= self.trained_index + step < len(self.trained)
         if row == "seed":
@@ -146,6 +256,8 @@ class Window:
             return
         if row == "map":
             self.map_index += step
+        elif row == "scene":
+            self.scene_index, self.typed = self.scene_index + step, ""
         elif row == "trained":
             self.trained_index += step
         elif row == "seed":
@@ -156,7 +268,13 @@ class Window:
     def settings_event(self, event) -> None:
         """Handle keys and clicks on the settings screen. The Train button does nothing yet."""
         if event.type == pygame.KEYDOWN:
-            if event.key in (pygame.K_UP, pygame.K_DOWN):
+            typing = SETTINGS[self.selected] == "scene" and self.on_scenes()
+            if typing and (event.key == pygame.K_BACKSPACE or event.unicode.isalnum()):
+                self.type_scene(event)
+            elif event.key == pygame.K_i:
+                if self.import_ready():
+                    self.run_import()
+            elif event.key in (pygame.K_UP, pygame.K_DOWN):
                 self.move_selection(-1 if event.key == pygame.K_UP else 1)
             elif SETTINGS[self.selected] == "scripted" and event.key in (
                 pygame.K_LEFT,
@@ -169,6 +287,9 @@ class Window:
             elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                 self.start_run()
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if self.import_rect().collidepoint(event.pos) and self.import_ready():
+                self.run_import()
+                return
             for i, rect in enumerate(self.settings_rects()):
                 row = SETTINGS[i]
                 if not rect.collidepoint(event.pos) or not self.row_enabled(row):
@@ -196,7 +317,7 @@ class Window:
     def settings_rects(self) -> list[pygame.Rect]:
         """Return the clickable box of each setting and of the Start button, top to bottom."""
         line = self.font.get_linesize()
-        width = round(self.screen.get_height() * 0.6)
+        width = round(self.screen.get_height() * 0.8)  # wide enough for the longest scene name
         left = (self.screen.get_width() - width) // 2
         top = self.screen.get_height() // 4
         step = 2 * line + line // 2
@@ -209,6 +330,11 @@ class Window:
         """Return the box of the Train button, under Start."""
         start = self.settings_rects()[-1]
         return start.move(0, start.height + self.font.get_linesize())
+
+    def import_rect(self) -> pygame.Rect:
+        """Return the box of the Import button, under Train."""
+        train = self.train_rect()
+        return train.move(0, train.height + self.font.get_linesize() // 2)
 
     def arrow_rects(self, row: pygame.Rect) -> tuple[pygame.Rect, pygame.Rect]:
         """Return the '<' and '>' boxes of a settings row; drawing and clicks share them."""
@@ -258,8 +384,16 @@ class Window:
         pygame.draw.rect(screen, ROW, train)
         text = font.render("Train a new driver  (comes with A5)", True, DIM)
         screen.blit(text, text.get_rect(center=train.center))
-        keys = font.render("↑↓ choose · ←→ change · Enter start · Q quit", True, MUTED)
-        screen.blit(keys, keys.get_rect(midtop=(train.centerx, train.bottom + line)))
+        button = self.import_rect()
+        ready = self.import_ready()
+        pygame.draw.rect(screen, ROW, button)
+        if ready:
+            pygame.draw.rect(screen, ACCENT, button, 2)
+        text = font.render(self.import_label(), True, TEXT if ready or self.importing else DIM)
+        screen.blit(text, text.get_rect(center=button.center))
+        keys = "↑↓ choose · ←→ change · type to find a scene · I import · Enter start · Q quit"
+        keys = font.render(keys, True, MUTED)
+        screen.blit(keys, keys.get_rect(midtop=(button.centerx, button.bottom + line)))
 
     def draw_checkbox(self, row: pygame.Rect, ticked: bool) -> None:
         """Draw the scripted driver's checkbox in the row's value area, with "on" or "off"."""
@@ -282,7 +416,9 @@ class Window:
         if self.info.ending:
             self.info.history.append(self.info.ending)
         self.info = RunInfo(self.info.number + 1, None, self.info.history)
-        self.world = load_map(self.maps[self.map_index], self.seed)
+        self.world = load_map(
+            self.scene_file() if self.on_scenes() else self.maps[self.map_index], self.seed
+        )
         self.world.sense()
         self.driver = {**DRIVERS, **TRAINED}[name](self.world)
         width, height = self.screen.get_size()
