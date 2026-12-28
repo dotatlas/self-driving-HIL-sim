@@ -5,20 +5,25 @@ import os
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 
 import math  # noqa: E402
+from dataclasses import replace  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import pygame  # noqa: E402
 import pytest  # noqa: E402
 
 from hilsim.car import Controls  # noqa: E402
+from hilsim.drive import DRIVERS, drive_step  # noqa: E402
+from hilsim.estimate import Estimate  # noqa: E402
 from hilsim.hud import (  # noqa: E402
     RunInfo,
     direction_word,
     drive_lines,
     ending_title,
+    estimate_lines,
     layer_lines,
     make_font,
     run_line,
+    score_line,
     stat_lines,
 )
 from hilsim.mapfile import load_map  # noqa: E402
@@ -33,6 +38,7 @@ from hilsim.view import (  # noqa: E402
     SIDEWALK,
     TEXT,
     Camera,
+    draw_path,
     draw_world,
     load_sprites,
 )
@@ -136,6 +142,7 @@ def test_the_run_line_and_ending_titles_read_plainly(world):
     """The run line has the number, time and progress; endings become plain titles."""
     world.time = 14.04
     assert run_line(world, RunInfo(3)).startswith("Run 3 · 14.0 s · ")
+    assert " · score " in run_line(world, RunInfo(3))
     assert ending_title("arrived") == "Arrived at the goal"
     assert ending_title("hit a pedestrian") == "Hit a pedestrian"
     assert ending_title("timeout") == "Gave up after 180 s"
@@ -247,6 +254,51 @@ def test_each_layer_draws_only_when_it_is_on(world, layer):
     draw_world(on, world, camera, {}, {**NO_LAYERS, layer: True})
     assert pygame.image.tobytes(off, "RGB") != pygame.image.tobytes(on, "RGB")
     assert count(off, LAYER_COLORS["lidar"]) == 0
+
+
+@pytest.mark.parametrize("layer", ["path", "gnss"])
+def test_the_driver_s_plan_and_estimate_draw_with_their_layer(layer):
+    """The path layer draws the plan, the gnss layer the estimate; neither changes the run."""
+    world = load_map(TOWN, seed=1)
+    driver = DRIVERS["scripted"](world)
+    camera = Camera(1920, 1080)
+    surface = pygame.Surface((1920, 1080))
+    draw_world(surface, world, camera, {}, {**NO_LAYERS, layer: True}, None, driver)  # no plan yet
+    drive_step(world, driver)
+    camera.update(world)
+    before = snapshot(world), list(driver.plan), replace(driver.estimate)
+    draw_world(surface, world, camera, {}, NO_LAYERS, None, driver)
+    assert count(surface, LAYER_COLORS[layer]) == 0
+    draw_world(surface, world, camera, {}, {**NO_LAYERS, layer: True}, None, driver)
+    assert count(surface, LAYER_COLORS[layer]) > 100
+    assert (snapshot(world), driver.plan, driver.estimate) == before
+
+
+def test_the_path_goes_from_the_car_the_way_the_plan_says(world):
+    """A plan straight to the left of a car facing east is drawn upward from the car."""
+    world.car.heading = 0.0
+    camera, surface = Camera(800, 600), pygame.Surface((800, 600))
+    camera.update(world)
+    draw_path(surface, camera, world.car, [(0.0, 5.0, 2.0), (0.0, 10.0, 2.0)], 1.0)
+    x, y = camera.to_screen((world.car.x, world.car.y))
+    assert surface.get_at((x, y - round(7 * camera.zoom)))[:3] == LAYER_COLORS["path"]
+    assert surface.get_at((x, y + round(7 * camera.zoom)))[:3] != LAYER_COLORS["path"]
+
+
+def test_the_end_card_says_where_the_points_came_from(world):
+    """The score with its rules; rules that gave nothing are left out."""
+    world.progress, world.time, world.off_road_total_s = world.route.length, 20.0, 0.0
+    assert score_line(world, "arrived") == "score 98: route +100, time -2"
+    assert score_line(world, "hit a pedestrian") == "score -202: route +100, time -2, ending -300"
+
+
+def test_the_estimate_rows_show_the_error(world):
+    """The details say where the car thinks it is and how far off that is; extremes fit."""
+    car = world.car
+    estimate = Estimate(car.x + 3, car.y + 4, car.heading + math.tau)
+    assert dict(estimate_lines(car, estimate))["error"] == "5.00 m, 0.0°"
+    far = Estimate(-99999.9, -99999.9, 100.0, speed=99.99)
+    assert all(len(value) <= 22 for _, value in estimate_lines(car, far))
 
 
 def test_walkers_stay_visible_when_zoomed_out(world):

@@ -10,7 +10,9 @@ from dataclasses import dataclass, field
 import pygame
 
 from hilsim.car import Car
+from hilsim.estimate import Estimate
 from hilsim.pacing import Pacer
+from hilsim.score import score, score_terms
 from hilsim.things import Replay
 from hilsim.view import LAYER_COLORS, MUTED, PANEL, TEXT
 from hilsim.world import TIME_LIMIT_S, World
@@ -27,7 +29,7 @@ KEYS = (
     ("+ / -", "playback speed"),
     ("F", "follow the car or show the whole map"),
     ("mouse wheel", "zoom"),
-    ("1 - 5", "turn a map layer on or off"),
+    ("1 - 6", "turn a map layer on or off"),
     ("Tab", "every car stat and sensor value"),
     ("R, or Enter at the end", "run again"),
     ("N", "next Waymo scene, or new town traffic"),
@@ -82,13 +84,14 @@ def ending_color(ending: str):
 
 
 def run_line(world: World, info: RunInfo) -> str:
-    """Return the one line at the top left: run number, time, progress along the route."""
+    """Return the one line at the top left: run number, time, progress along the route, score."""
     done = world.route.project((world.car.x, world.car.y))[0]
     total = world.route.length
     progress = f"{done:.0f} of {total:.0f} m ({100 * done / total:.0f}%)"
     replays = [thing for thing in world.things if isinstance(thing, Replay)]
     over = " · recording over, road now empty" if replays and replays[0].over() else ""
-    return f"Run {info.number} · {world.time:.1f} s · {progress}{over}"
+    points = f"score {score(world, info.ending):.0f}"
+    return f"Run {info.number} · {world.time:.1f} s · {progress} · {points}{over}"
 
 
 def drive_lines(car: Car) -> tuple[str, str, int, int, str]:
@@ -108,6 +111,26 @@ def drive_lines(car: Car) -> tuple[str, str, int, int, str]:
 def direction_word(bearing_deg: float) -> str:
     """Return a word for a bearing from the car (0 ahead, 90 left): ahead, front-left, ..."""
     return DIRECTIONS[round(bearing_deg / 45) % 8]
+
+
+def estimate_lines(car: Car, estimate: Estimate) -> list[tuple[str, str]]:
+    """Return the details rows for where the car thinks it is, and how wrong that is."""
+    error = math.dist((estimate.x, estimate.y), (car.x, car.y))
+    turned = math.degrees(math.remainder(estimate.heading - car.heading, math.tau))
+    return [
+        ("ESTIMATE (what the car believes)", ""),
+        ("position", f"{estimate.x:.1f}, {estimate.y:.1f} m"),
+        ("heading", f"{math.degrees(estimate.heading) % 360:.1f}°"),
+        ("speed", f"{estimate.speed:.2f} m/s"),
+        ("error", f"{error:.2f} m, {abs(turned):.1f}°"),
+    ]
+
+
+def score_line(world: World, ending: str) -> str:
+    """Return the end card's score, with each rule that gave or cost points."""
+    terms = score_terms(world, ending)
+    parts = [f"{name} {points:+.0f}" for name, points in terms.items() if round(points)]
+    return f"score {sum(terms.values()):.0f}: {', '.join(parts)}"
 
 
 def stat_lines(world: World) -> list[tuple[str, str]]:
@@ -272,6 +295,7 @@ def draw_end_card(surface, font, big, world: World, ending: str, center) -> None
     """Draw how the run ended, when and how far, and what to press next."""
     lines = [
         f"after {world.time:.1f} s and {world.car.odometer:.0f} m",
+        score_line(world, ending),
         "Enter run again · N next · Esc start menu",
     ]
     draw_card(surface, font, big, ending_title(ending), ending_color(ending), lines, center)
@@ -303,13 +327,13 @@ def draw_sign(surface, font, big, center_top: tuple[int, int], title: str, hint:
     )
 
 
-def draw_details(surface, font, world: World, fps: float, width: int) -> None:
-    """Draw every car stat and sensor value on a solid panel down the right side, fps last."""
+def draw_details(surface, font, world: World, estimate: Estimate, fps: float, width: int) -> None:
+    """Draw every car stat, sensor value and the estimate down the right side, fps last."""
     line, pad = font.get_linesize(), font.get_linesize() // 2
     left = surface.get_width() - width
     panel(surface, pygame.Rect(left, 0, width, surface.get_height()), SOLID)
     y = pad
-    for label, value in stat_lines(world):
+    for label, value in stat_lines(world) + estimate_lines(world.car, estimate):
         if not value:  # a heading, with a rule under it
             y += pad // 2
             surface.blit(font.render(label, True, TEXT), (left + pad, y))

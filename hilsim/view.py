@@ -12,10 +12,14 @@ from pathlib import Path as FilePath
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-from hilsim.geometry import Point  # noqa: E402
+from hilsim.car import Car  # noqa: E402
+from hilsim.drivers import Driver  # noqa: E402
+from hilsim.estimate import Estimate  # noqa: E402
+from hilsim.geometry import Point, rect_corners  # noqa: E402
 from hilsim.path import Path  # noqa: E402
 from hilsim.sensors import Gnss, Lidar, Radar  # noqa: E402
 from hilsim.things import Thing  # noqa: E402
+from hilsim.tracker import Plan  # noqa: E402
 from hilsim.world import World  # noqa: E402
 
 # The quiet base map.
@@ -44,7 +48,9 @@ LAYER_COLORS = {
     "gnss": (112, 72, 232),
 }
 LAYER_COLORS["labels"] = (248, 249, 250)  # the name tags over things
+LAYER_COLORS["path"] = (216, 245, 45)  # where the driver plans to go
 LAYERS = {"route": True, "lidar": True, "radar": True, "gnss": False, "labels": True}  # at start
+LAYERS["path"] = True
 NAMES = {"pedestrian": "pedestrian", "obstacle": "obstacle", "building": "building", "car": "car"}
 NAMES["vehicle"] = "vehicle"
 NAMES["cyclist"] = "cyclist"
@@ -110,10 +116,12 @@ def draw_world(
     sprites: dict[str, pygame.Surface],
     layers: dict[str, bool] = LAYERS,
     font: pygame.font.Font | None = None,
+    driver: Driver | None = None,
 ) -> None:
     """Draw the map, the things, the car and the layers that are on. It reads the world only.
 
     With a font it also writes the labels ("goal", the radar's reading); tests may leave it out.
+    With a driver it also draws its planned path, and where it thinks the car is.
     """
     px = surface.get_height() / 1080  # pixel sizes below are for 1080p and scale with this
     surface.fill(GRASS)
@@ -132,7 +140,11 @@ def draw_world(
     for thing in world.things:
         if thing.present:
             draw_thing(surface, camera, thing, sprites, px)
+    if driver and driver.plan and layers.get("path"):  # no plan before the first step
+        draw_path(surface, camera, world.car, driver.plan, px)
     draw_car(surface, camera, world, sprites, px)
+    if driver and layers.get("gnss"):
+        draw_estimate(surface, camera, world.car, driver.estimate, px)
     for sensor in world.car.sensors:
         draw = SENSOR_LAYERS.get(type(sensor))
         if draw and layers.get(sensor.name) and sensor.reading:
@@ -269,6 +281,27 @@ def tag(
         return pygame.Rect(0, 0, 0, 0)
     surface.blit(rendered, rect)
     return rect
+
+
+def draw_path(surface, camera: Camera, car: Car, plan: Plan, px: float) -> None:
+    """Draw the planned path from the car on, with a dot every half second: wide gaps are fast."""
+    c, s = math.cos(car.heading), math.sin(car.heading)
+    points = [(car.x, car.y)]
+    for ahead, left, _ in plan:
+        points.append((car.x + c * ahead - s * left, car.y + s * ahead + c * left))
+    shown = [camera.to_screen(p) for p in points]
+    for color, extra in ((OUTLINE, 2 * px), (LAYER_COLORS["path"], 0)):  # dark edge, then colour
+        pygame.draw.lines(surface, color, False, shown, round(3 * px + 2 * extra))
+        for dot in shown[1:]:
+            pygame.draw.circle(surface, color, dot, round(5 * px + extra))
+
+
+def draw_estimate(surface, camera: Camera, car: Car, estimate: Estimate, px: float) -> None:
+    """Outline the car where it thinks it is, in the GNSS colour."""
+    size = car.params.length, car.params.width
+    corners = rect_corners(estimate.x, estimate.y, estimate.heading, *size)
+    outline = [camera.to_screen(corner) for corner in corners]
+    pygame.draw.polygon(surface, LAYER_COLORS["gnss"], outline, max(2, round(3 * px)))
 
 
 def draw_car(surface, camera: Camera, world: World, sprites, px: float) -> None:

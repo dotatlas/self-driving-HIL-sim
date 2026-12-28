@@ -162,7 +162,15 @@ class Window:
         details = round(DETAILS_WIDTH * px) if self.details else 0
         self.camera.width, self.camera.height = width - details, height  # the car stays in view
         self.camera.update(self.world)
-        draw_world(self.screen, self.world, self.camera, self.sprites, self.layers, self.font)
+        draw_world(
+            self.screen,
+            self.world,
+            self.camera,
+            self.sprites,
+            self.layers,
+            self.font,
+            self.driver,
+        )
         draw_run_line(self.screen, self.font, self.world, self.info, margin)
         draw_drive_card(
             self.screen, self.font, self.big_font, self.world.car, (margin, height - margin), px
@@ -173,7 +181,8 @@ class Window:
         )
         draw_legend(self.screen, self.font, self.layers, (right, top - margin // 2))
         if self.details:
-            draw_details(self.screen, self.font, self.world, self.clock.get_fps(), details)
+            fps, estimate = self.clock.get_fps(), self.driver.estimate
+            draw_details(self.screen, self.font, self.world, estimate, fps, details)
         middle = ((width - details) // 2, height // 2)
         if self.info.ending:
             above_car = (middle[0], height // 4)  # clear of the car and the goal
