@@ -15,11 +15,15 @@ from hilsim.car import Car
 from hilsim.geometry import Point
 from hilsim.path import Path
 from hilsim.sensors import default_sensors
-from hilsim.things import Building, Obstacle, Pedestrian, Thing, Vehicle
-from hilsim.world import Road, World
+from hilsim.things import Building, Obstacle, Pedestrian, Replay, Thing, Vehicle
+from hilsim.world import TIME_LIMIT_S, Marking, Road, World
 
 TOP_KEYS = {"name", "roads", "sidewalk_width", "buildings", "obstacles", "pedestrians"}
 TOP_KEYS |= {"vehicles", "start", "destination", "route"}
+TOP_KEYS |= {"lanes", "markings", "replays", "time_limit", "cruise_speed"}  # recorded scenes
+MARKING_KINDS = {"edge", "white", "yellow", "crosswalk"}
+REPLAY_KINDS = {"vehicle", "pedestrian", "cyclist"}
+LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # the C loader, when PyYAML has it
 RECT_KEYS = {"x", "y", "length", "width", "heading"}
 MAX_CURL = 0.5  # 1/m: a 2 m radius, sharper than any road
 
@@ -32,7 +36,7 @@ def load_map(file: FilePath | str, seed: int) -> World:
     """Return the world in a map file, with the car's sensors. The seed sets all randomness."""
     file = FilePath(file)
     try:
-        data = yaml.safe_load(file.read_text(encoding="utf-8"))
+        data = yaml.load(file.read_text(encoding="utf-8"), Loader=LOADER)
         world = build_world(data, random.Random(seed))
     except MapError as error:
         raise MapError(f"{file.name}: {error}") from None
@@ -47,7 +51,10 @@ def load_map(file: FilePath | str, seed: int) -> World:
 def build_world(data: Any, rng: random.Random) -> World:
     """Check the parsed YAML and turn it into a World. load_map calls it."""
     table(data, "map", TOP_KEYS)
-    roads = [road(r, f"roads[{i}]") for i, r in enumerate(items(data, "roads", min_count=1))]
+    roads = [road(r, f"roads[{i}]") for i, r in enumerate(items(data, "roads"))]
+    roads += [lane(r, f"lanes[{i}]") for i, r in enumerate(items(data, "lanes"))]
+    if not roads:
+        raise MapError("roads: needs at least 1 road or lane")
     things: list[Thing] = []
     for i, b in enumerate(items(data, "buildings")):
         things.append(Building(*rect(b, f"buildings[{i}]")))
@@ -57,12 +64,15 @@ def build_world(data: Any, rng: random.Random) -> World:
         things.append(pedestrian(p, f"pedestrians[{i}]", rng))
     for i, v in enumerate(items(data, "vehicles")):  # after the walkers, so they keep their places
         things.append(vehicle(v, f"vehicles[{i}]", roads, rng))
+    for i, r in enumerate(items(data, "replays")):
+        things.append(replay(r, f"replays[{i}]"))
 
-    start = table(require(data, "start", "map"), "start", {"x", "y", "heading"})
+    start = table(require(data, "start", "map"), "start", {"x", "y", "heading", "speed"})
     car = Car(
         number(start, "x", "start"),
         number(start, "y", "start"),
         number(start, "heading", "start", default=0.0),
+        number(start, "speed", "start", default=0.0, minimum=0.0),
     )
     end = table(require(data, "destination", "map"), "destination", {"x", "y"})
     destination = (number(end, "x", "destination"), number(end, "y", "destination"))
@@ -78,6 +88,9 @@ def build_world(data: Any, rng: random.Random) -> World:
         destination=destination,
         sidewalk_width=number(data, "sidewalk_width", "map", default=2.0, minimum=0.0),
         name=str(data.get("name", "unnamed")),
+        markings=[marking(m, f"markings[{i}]") for i, m in enumerate(items(data, "markings"))],
+        time_limit=number(data, "time_limit", "map", default=TIME_LIMIT_S, positive=True),
+        cruise_speed=number(data, "cruise_speed", "map", default=8.0, positive=True),
     )
 
 
@@ -98,6 +111,41 @@ def road(data: Any, where: str) -> Road:
     return Road(path, number(data, "width", where, positive=True), lanes)
 
 
+def lane(data: Any, where: str) -> Road:
+    """Return a one-way lane from its table: a width and its centre line, the way it is driven."""
+    table(data, where, {"width", "points"})
+    path = Path(points(data, "points", where))
+    return Road(path, number(data, "width", where, positive=True), one_way=True)
+
+
+def marking(data: Any, where: str) -> Marking:
+    """Return a drawn line, kerb or crosswalk from its table."""
+    table(data, where, {"kind", "dashed", "points"})
+    kind = data.get("kind")
+    if kind not in MARKING_KINDS:
+        raise MapError(f"{where}.kind: must be one of {sorted(MARKING_KINDS)}, got {kind!r}")
+    return Marking(kind, bool(data.get("dashed", False)), points(data, "points", where))
+
+
+def replay(data: Any, where: str) -> Replay:
+    """Return a recorded road user: its kind, size, and a state or null every 0.1 s."""
+    table(data, where, {"kind", "length", "width", "states"})
+    kind = data.get("kind")
+    if kind not in REPLAY_KINDS:
+        raise MapError(f"{where}.kind: must be one of {sorted(REPLAY_KINDS)}, got {kind!r}")
+    states = []
+    for i, state in enumerate(items(data, "states", min_count=1, where=where)):
+        label = f"{where}.states[{i}]"
+        if state is None:
+            states.append(None)
+            continue
+        if not (isinstance(state, list) and len(state) == 5):
+            raise MapError(f"{label}: must be [x, y, heading, vx, vy] or null")
+        states.append([number({"v": v}, "v", label) for v in state])
+    length = number(data, "length", where, positive=True)
+    return Replay.from_states(kind, length, number(data, "width", where, positive=True), states)
+
+
 def piece(data: Any, where: str) -> tuple[float, float, float]:
     """Return (length, curl at start, curl at end); curl is one number or [start, end]."""
     table(data, where, {"length", "curl"})
@@ -115,17 +163,22 @@ def piece(data: Any, where: str) -> tuple[float, float, float]:
 
 
 def route(data: dict, roads: list[Road], destination: Point) -> Path:
-    """Return the route: the right-hand lanes of the listed roads, end to end, cut at the goal.
+    """Return the route, cut at the goal: the right-hand lanes of the listed roads end to end,
+    or, in a recorded scene, the [x, y] points of the path the real driver took.
 
     shortcut: the map lists the roads to follow; a map search over a road graph comes with
     junctions (A6).
     """
-    points: list[Point] = []
-    for i, index in enumerate(items(data, "route", min_count=1)):
+    listed = items(data, "route", min_count=1)
+    if isinstance(listed[0], list):
+        path = Path(points(data, "route", "map"))
+        return path.until(path.project(destination)[0])
+    joined: list[Point] = []
+    for i, index in enumerate(listed):
         if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(roads):
             raise MapError(f"route[{i}]: no road {index!r}")
-        points += roads[index].lane(forward=True).points[1 if points else 0 :]
-    path = Path(points)
+        joined += roads[index].lane(forward=True).points[1 if joined else 0 :]
+    path = Path(joined)
     return path.until(path.project(destination)[0])
 
 

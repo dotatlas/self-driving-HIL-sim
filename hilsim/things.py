@@ -8,6 +8,7 @@ from hilsim.path import Path
 
 PEDESTRIAN_SIZE = 0.5  # m, a pedestrian's square footprint
 VEHICLE_LENGTH, VEHICLE_WIDTH = 4.5, 1.8  # m, the same size as our car
+REPLAY_STEP_S = 0.1  # s between recorded states (Waymo records 10 a second)
 
 
 @dataclass
@@ -19,6 +20,7 @@ class Thing:
     heading: float
     length: float
     width: float
+    present = True  # not a field: only a Replay is ever absent; the world and sensors skip it
 
     def corners(self) -> list[Point]:
         """Return the footprint corners, for collisions, the lidar and drawing."""
@@ -104,4 +106,50 @@ class Vehicle(Thing):
     def step(self, dt: float) -> None:
         """Drive one time step along the lane; past its end, start again at its beginning."""
         self.along = (self.along + self.speed * dt) % self.path.length
+        self.place()
+
+
+@dataclass
+class Replay(Thing):
+    """A recorded road user (vehicle, pedestrian or cyclist) that moves as it really did.
+
+    states holds [x, y, heading, vx, vy] every REPLAY_STEP_S, or None where it was not seen;
+    between two states it moves in a straight line. It is absent where a state is missing.
+    shortcut: it replays the record and never reacts to our car (log replay).
+    """
+
+    kind: str
+    states: list
+    time: float = 0.0
+    vx: float = 0.0
+    vy: float = 0.0
+
+    @classmethod
+    def from_states(cls, kind: str, length: float, width: float, states: list):
+        """Return a replay at its first state. The map loader calls it."""
+        thing = cls(0.0, 0.0, 0.0, length, width, kind, states)
+        thing.place()
+        return thing
+
+    def velocity(self) -> tuple[float, float]:
+        """Return the recorded velocity, for the radar."""
+        return self.vx, self.vy
+
+    def place(self) -> None:
+        """Set the pose between the two recorded states around the current time."""
+        index = self.time / REPLAY_STEP_S + 1e-9  # the small nudge keeps 0.3 / 0.1 at 3
+        k, t = int(index), index - int(index)
+        a = self.states[k] if k < len(self.states) else None
+        b = self.states[k + 1] if k + 1 < len(self.states) else a
+        self.present = a is not None and b is not None
+        if not self.present:
+            return
+        turn = math.remainder(b[2] - a[2], math.tau)  # the short way round
+        self.x, self.y = a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])
+        self.heading = a[2] + t * turn
+        self.vx, self.vy = a[3] + t * (b[3] - a[3]), a[4] + t * (b[4] - a[4])
+
+    def step(self, dt: float) -> None:
+        """Move on by one time step along the recording."""
+        self.time += dt
         self.place()

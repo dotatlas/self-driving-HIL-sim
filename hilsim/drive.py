@@ -10,8 +10,9 @@ from hilsim.drivers import ScriptedDriver
 from hilsim.world import World
 
 DT = 0.01  # s per tick (D10)
-TIME_LIMIT_S = 180.0
-DRIVERS: dict[str, Callable] = {"scripted": lambda world: ScriptedDriver(world.route)}
+DRIVERS: dict[str, Callable] = {
+    "scripted": lambda world: ScriptedDriver(world.route, world.cruise_speed),
+}
 # shortcut: empty until training (A5) saves trained drivers in policies/ and loads them here.
 TRAINED: dict[str, Callable] = {}
 
@@ -21,12 +22,12 @@ def drive_step(world: World, driver) -> str | None:
     result = world.step(driver.controls(world.car), DT)
     world.sense()
     if result.hit is not None:
-        return f"hit a {type(result.hit).__name__.lower()}"
+        return f"hit a {getattr(result.hit, 'kind', type(result.hit).__name__.lower())}"
     if result.off_road:
         return "left the road"
     if result.arrived:
         return "arrived"
-    if world.time >= TIME_LIMIT_S:
+    if world.time >= world.time_limit - 1e-9:
         return "timeout"
     return None
 

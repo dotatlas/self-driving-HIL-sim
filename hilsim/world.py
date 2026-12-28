@@ -10,6 +10,7 @@ from hilsim.path import Path
 from hilsim.things import Thing
 
 ARRIVAL_RADIUS = 4.0  # m from the destination
+TIME_LIMIT_S = 180.0  # a run's default length; a recorded scene ends with its recording
 
 
 @dataclass
@@ -17,11 +18,13 @@ class Road:
     """A road: a centre line and a width that spreads equally to both sides.
 
     It has `lanes` lanes each way; traffic keeps right, so our lane is right of the centre line.
+    A one-way road is a single lane: its path is the lane's centre, in the way traffic drives.
     """
 
     path: Path
     width: float
     lanes: int = 1  # each way
+    one_way: bool = False
 
     @property
     def lane_width(self) -> float:
@@ -33,6 +36,8 @@ class Road:
 
         Forward lanes run with the road, right of its centre line; the others run against it.
         """
+        if self.one_way:
+            return self.path
         side = (k + 0.5) * self.lane_width
         if forward:
             return self.path.offset(-side)
@@ -41,6 +46,15 @@ class Road:
     def contains(self, p: Point) -> bool:
         """Return True when p is within half the road's width of its centre line."""
         return self.path.project(p)[1] <= self.width / 2
+
+
+@dataclass(frozen=True)
+class Marking:
+    """A painted line, a kerb or a crosswalk. Only drawn: nothing in the simulation reads it."""
+
+    kind: str  # "edge", "white", "yellow" or "crosswalk"
+    dashed: bool
+    points: list[Point]
 
 
 @dataclass(frozen=True)
@@ -66,6 +80,9 @@ class World:
     destination: Point
     sidewalk_width: float = 2.0  # drawn beside each road; driving on it counts as off road
     name: str = ""
+    markings: list[Marking] = field(default_factory=list)
+    time_limit: float = TIME_LIMIT_S  # s; the run ends as a timeout here
+    cruise_speed: float = 8.0  # m/s the scripted driver holds on this map
     time: float = 0.0  # s of simulated time
     steps: int = 0  # steps taken; sensors count their update periods in steps
     noise: random.Random = field(default_factory=lambda: random.Random(0))  # sensor noise only
@@ -86,11 +103,24 @@ class World:
     def check(self) -> StepResult:
         """Return the collision, road, arrival and progress checks for the car where it is now."""
         corners = self.car.corners()
-        hit = next((t for t in self.things if rects_overlap(corners, t.corners())), None)
+        hit = next(
+            (t for t in self.things if t.present and rects_overlap(corners, t.corners())), None
+        )
         off_road = not all(any(road.contains(c) for road in self.roads) for c in corners)
         position = (self.car.x, self.car.y)
         arrived = math.dist(position, self.destination) <= ARRIVAL_RADIUS
         progress, lane_offset = self.route.locate(position)
-        sides = [road.path.locate(position)[1] for road in self.roads]
-        wrong_side = min(sides, key=abs) > 0  # left of the nearest road's centre line
-        return StepResult(hit, off_road, arrived, progress, lane_offset, wrong_side)
+        return StepResult(hit, off_road, arrived, progress, lane_offset, self.wrong_side())
+
+    def wrong_side(self) -> bool:
+        """Return True when the car is on the oncoming side of the road nearest to it.
+
+        On a two-way road that is left of its centre line; on a one-way lane it is facing more
+        than 90 degrees away from the lane's direction.
+        """
+        position = (self.car.x, self.car.y)
+        found = [(road, *road.path.locate(position)) for road in self.roads]
+        road, along, side = min(found, key=lambda f: abs(f[2]))
+        if road.one_way:
+            return math.cos(self.car.heading - road.path.at(along)[2]) < 0
+        return side > 0

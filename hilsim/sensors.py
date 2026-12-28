@@ -57,6 +57,8 @@ def edges_in_range(world: World, origin: Point, max_range: float) -> list[Edge]:
     """Return the edges of every thing that could be within max_range of origin."""
     edges = []
     for thing in world.things:
+        if not thing.present:
+            continue
         if math.dist(origin, (thing.x, thing.y)) - (thing.length + thing.width) / 2 > max_range:
             continue
         corners = thing.corners()
