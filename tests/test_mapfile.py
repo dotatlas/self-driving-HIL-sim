@@ -57,6 +57,9 @@ def broken(tmp_path, change) -> Path:
         (lambda d: d["vehicles"][1].update(road=4), "vehicles[1].road: no road 4"),
         (lambda d: d["start"].update(y=40), "start: not on a road"),
         (lambda d: d["buildings"][0].update(widht=3), "buildings[0]: unknown key 'widht'"),
+        (lambda d: d.update(destination={"x": 5, "y": -1.75}), "destination: only 0 m of route"),
+        (lambda d: d.update(destination={"x": 2, "y": -1.75}), "destination: only 0 m of route"),
+        (lambda d: d.update(markings=[{"kind": ["edge"]}]), "markings[0].kind: must be one of"),
     ],
 )
 def test_a_bad_map_fails_with_the_field_named(tmp_path, change, message):
@@ -64,6 +67,15 @@ def test_a_bad_map_fails_with_the_field_named(tmp_path, change, message):
     with pytest.raises(MapError, match="broken.yaml") as error:
         load_map(broken(tmp_path, change), seed=1)
     assert message in str(error.value)
+
+
+def test_a_file_that_cannot_be_read_is_a_map_error_too(tmp_path):
+    """A missing file and one that is not text fail like a bad map, with the file's name."""
+    with pytest.raises(MapError, match="nope.yaml: No such file"):
+        load_map(tmp_path / "nope.yaml", seed=1)
+    (tmp_path / "picture.yaml").write_bytes(b"\xff\xfe\x00\x81")
+    with pytest.raises(MapError, match="picture.yaml: not valid YAML"):
+        load_map(tmp_path / "picture.yaml", seed=1)
 
 
 def test_the_car_has_its_sensors_and_the_seed_sets_their_noise():

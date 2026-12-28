@@ -62,6 +62,8 @@ def test_a_scene_map_loads_with_its_lanes_markings_and_replays(tmp_path):
         ({"replays": [{"kind": "vehicle", "length": 1, "width": 1, "states": [[1, 2]]}]}, "[0]"),
         ({"route": [[0, 0]]}, "route: needs at least 2"),
         ({"start": {"x": 0, "y": 0, "speed": -1}}, "start.speed: must be >= 0"),
+        ({"lanes": [{"width": 3.7, "points": [[0, 0], [0, 0]]}]}, "lanes[0].points: no length"),
+        ({"route": [[0, 0], [30, 0]]}, "destination: 10 m from the route"),
     ],
 )
 def test_bad_scene_tables_fail_with_the_field_named(tmp_path, change, message):

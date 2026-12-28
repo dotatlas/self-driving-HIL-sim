@@ -16,13 +16,13 @@ from hilsim.geometry import Point
 from hilsim.path import Path
 from hilsim.sensors import default_sensors
 from hilsim.things import Building, Obstacle, Pedestrian, Replay, Thing, Vehicle
-from hilsim.world import Marking, Road, World
+from hilsim.world import ARRIVAL_RADIUS, Marking, Road, World
 
 TOP_KEYS = {"name", "roads", "sidewalk_width", "buildings", "obstacles", "pedestrians"}
 TOP_KEYS |= {"vehicles", "start", "destination", "route"}
 TOP_KEYS |= {"lanes", "markings", "replays", "cruise_speed", "recorded_drive"}  # recorded scenes
-MARKING_KINDS = {"edge", "white", "yellow", "crosswalk"}
-REPLAY_KINDS = {"vehicle", "pedestrian", "cyclist"}
+MARKING_KINDS = ("crosswalk", "edge", "white", "yellow")
+REPLAY_KINDS = ("cyclist", "pedestrian", "vehicle")
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # the C loader, when PyYAML has it
 RECT_KEYS = {"x", "y", "length", "width", "heading"}
 MAX_CURL = 0.5  # 1/m: a 2 m radius, sharper than any road
@@ -40,7 +40,9 @@ def load_map(file: FilePath | str, seed: int) -> World:
         world = build_world(data, random.Random(seed))
     except MapError as error:
         raise MapError(f"{file.name}: {error}") from None
-    except yaml.YAMLError as error:
+    except OSError as error:
+        raise MapError(f"{file.name}: {error.strerror}") from None
+    except (yaml.YAMLError, UnicodeDecodeError) as error:
         raise MapError(f"{file.name}: not valid YAML: {error}") from None
     world.car.sensors = default_sensors()
     # A separate generator, so adding a sensor never moves the pedestrians.
@@ -82,7 +84,7 @@ def build_world(data: Any, rng: random.Random) -> World:
         if not any(r.contains(p) for r in roads):
             raise MapError(f"{where}: not on a road")
 
-    return World(
+    world = World(
         roads=roads,
         things=things,
         car=car,
@@ -94,6 +96,11 @@ def build_world(data: Any, rng: random.Random) -> World:
         cruise_speed=number(data, "cruise_speed", "map", default=8.0, positive=True),
         recorded_drive=recorded_drive,
     )
+    if (gap := math.dist(world.route.points[-1], destination)) > ARRIVAL_RADIUS:
+        raise MapError(f"destination: {gap:.0f} m from the route, so the car never arrives")
+    if (left := world.route.length - world.start_progress) <= ARRIVAL_RADIUS:
+        raise MapError(f"destination: only {left:.0f} m of route from the start to it")
+    return world
 
 
 def road(data: Any, where: str) -> Road:
@@ -117,6 +124,8 @@ def lane(data: Any, where: str) -> Road:
     """Return a one-way lane from its table: a width and its centre line, the way it is driven."""
     table(data, where, {"width", "points"})
     path = Path(points(data, "points", where))
+    if path.length == 0:
+        raise MapError(f"{where}.points: no length, all points are the same")
     return Road(path, number(data, "width", where, positive=True), one_way=True)
 
 
@@ -125,7 +134,7 @@ def marking(data: Any, where: str) -> Marking:
     table(data, where, {"kind", "dashed", "points"})
     kind = data.get("kind")
     if kind not in MARKING_KINDS:
-        raise MapError(f"{where}.kind: must be one of {sorted(MARKING_KINDS)}, got {kind!r}")
+        raise MapError(f"{where}.kind: must be one of {MARKING_KINDS}, got {kind!r}")
     return Marking(kind, bool(data.get("dashed", False)), points(data, "points", where))
 
 
@@ -134,7 +143,7 @@ def replay(data: Any, where: str) -> Replay:
     table(data, where, {"kind", "length", "width", "states"})
     kind = data.get("kind")
     if kind not in REPLAY_KINDS:
-        raise MapError(f"{where}.kind: must be one of {sorted(REPLAY_KINDS)}, got {kind!r}")
+        raise MapError(f"{where}.kind: must be one of {REPLAY_KINDS}, got {kind!r}")
     states = recorded_states(items(data, "states", min_count=1, where=where), f"{where}.states")
     length = number(data, "length", where, positive=True)
     return Replay.from_states(kind, length, number(data, "width", where, positive=True), states)
