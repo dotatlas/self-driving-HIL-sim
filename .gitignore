@@ -33,3 +33,7 @@ runs/
 
 # Sprites that may not be redistributed
 assets/sprites/local/
+
+# Waymo Open Dataset: its license forbids sharing the data
+data/
+maps/local/
