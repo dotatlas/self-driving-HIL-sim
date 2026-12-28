@@ -6,7 +6,7 @@ import pytest
 
 from hilsim.car import Car, CarParams
 from hilsim.estimate import Estimate
-from hilsim.tracker import LOOKAHEAD, aim, track
+from hilsim.tracker import aim, track
 
 PARAMS = CarParams()
 
@@ -28,14 +28,16 @@ def test_it_steers_to_the_side_the_plan_goes():
 
 
 def test_it_aims_at_the_lookahead_distance():
-    """The aim point lies on the plan, LOOKAHEAD away when the plan reaches that far."""
-    assert aim([(4, 0, 5), (8, 0, 5)]) == pytest.approx((LOOKAHEAD, 0))
-    assert aim([(1, 0, 1), (2, 1, 0)]) == (2, 1)  # a short plan: its last point
+    """The aim point lies on the plan, that far away when the plan reaches it."""
+    assert aim([(4, 0, 5), (8, 0, 5)], 6) == pytest.approx((6, 0))
+    assert aim([(1, 0, 1), (2, 1, 0)], 6) == (2, 1)  # a short plan: its last point
 
 
 def test_the_steering_drives_the_plan_s_arc():
-    """On a plan that is a circle of radius 20 m, the car turns at that radius."""
-    arc = [(20 * math.sin(a), 20 * (1 - math.cos(a)), 5) for a in (0.1, 0.2, 0.3, 0.4, 0.5)]
+    """On a plan that is the rear axle's circle of radius 20 m, the car turns at that radius."""
+    angles = [i / 100 for i in range(8, 50)]
+    back = PARAMS.rear_axle
+    arc = [(20 * math.sin(a) - back, 20 * (1 - math.cos(a)), 5) for a in angles]
     radius = PARAMS.wheelbase / math.tan(follow(arc).steering)
     assert radius == pytest.approx(20, rel=0.02)
 

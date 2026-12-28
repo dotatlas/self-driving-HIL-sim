@@ -13,29 +13,31 @@ type Plan = list[tuple[float, float, float]]
 
 PLAN_POINTS = 16
 PLAN_STEP_S = 0.5  # s of driving between two points, so a plan reaches 8 s ahead
-LOOKAHEAD = 6.0  # m ahead on the plan to steer toward
+LOOKAHEAD_S = 0.7  # steer toward where the plan is this many seconds of driving away
+LOOKAHEAD_MIN = 3.0  # m; nearer than this the wheel would jump about
 
 
 def track(plan: Plan, estimate: Estimate, params: CarParams) -> Controls:
     """Return the controls that follow the plan from where the car thinks it is."""
     gas, brake = pedals(plan[0][2], estimate.speed, params)
-    return Controls(gas, brake, steering(plan, params))
+    target = aim(plan, max(LOOKAHEAD_MIN, LOOKAHEAD_S * estimate.speed))
+    return Controls(gas, brake, steering(target, params))
 
 
-def steering(plan: Plan, params: CarParams) -> float:
-    """Return the wheel angle whose arc passes the plan's point LOOKAHEAD away (pure pursuit)."""
-    ahead, left = aim(plan)
+def steering(target: tuple[float, float], params: CarParams) -> float:
+    """Return the wheel angle whose arc takes the rear axle to the target (pure pursuit)."""
+    ahead, left = target[0] + params.rear_axle, target[1]  # seen from the rear axle
     distance_squared = max(ahead**2 + left**2, 1.0)  # a plan that stands still is no sharp turn
     return math.atan(2 * params.wheelbase * left / distance_squared)
 
 
-def aim(plan: Plan) -> tuple[float, float]:
-    """Return where the plan first gets LOOKAHEAD away from the car, or its last point."""
+def aim(plan: Plan, distance: float) -> tuple[float, float]:
+    """Return where the plan first gets this far from the car, or its last point."""
     ax, ay, near = 0.0, 0.0, 0.0  # the plan starts at the car
     for bx, by, _ in plan:
         far = math.hypot(bx, by)
-        if far >= LOOKAHEAD:
-            t = (LOOKAHEAD - near) / (far - near)
+        if far >= distance:
+            t = (distance - near) / (far - near)
             return ax + t * (bx - ax), ay + t * (by - ay)
         ax, ay, near = bx, by, far
     return ax, ay
