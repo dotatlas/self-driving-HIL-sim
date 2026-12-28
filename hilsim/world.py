@@ -83,7 +83,7 @@ class StepResult:
     hit: Thing | None  # the first thing the car touches, if any
     off_road: bool  # a corner of the car is outside every road (see Road.allows)
     on_sidewalk: bool  # one of those corners is on a road's sidewalk
-    arrived: bool  # the car is within ARRIVAL_RADIUS of the destination
+    arrived: bool  # the car is within ARRIVAL_RADIUS of the destination, at the route's end
     progress: float  # m along the route to the car's nearest point on it
     lane_offset: float  # m from the route (the centre of the car's lane), + to the left
     wrong_side: bool  # the car's centre is left of its road's centre line: the oncoming side
@@ -144,8 +144,10 @@ class World:
         nearby = [road for road in self.roads if road.near(position, road.width / 2 + reach)]
         outside = [c for c in corners if not any(road.allows(c) for road in nearby)]
         on_sidewalk = walk > 0 and any(r.contains(c, walk) for r in nearby for c in outside)
-        arrived = math.dist(position, self.destination) <= ARRIVAL_RADIUS
         progress, lane_offset = self.route.locate(position)
+        # A route that turns back can pass beside its goal long before its end.
+        near_the_end = self.route.length - progress <= 2 * ARRIVAL_RADIUS
+        arrived = near_the_end and math.dist(position, self.destination) <= ARRIVAL_RADIUS
         wrong_side = self.wrong_side()
         return StepResult(
             hit, bool(outside), on_sidewalk, arrived, progress, lane_offset, wrong_side

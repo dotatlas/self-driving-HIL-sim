@@ -54,6 +54,15 @@ def test_near_the_destination_is_arrived():
     assert make_world(car_x=92.0).step(Controls(), DT).arrived
 
 
+def test_passing_beside_the_goal_early_on_is_not_arriving():
+    """On a route that turns back, the car passes 3.5 m from the goal long before its end."""
+    u_turn = [(0.0, 0.0), (50.0, 0.0), (50.0, 3.5), (10.0, 3.5)]
+    passing = make_world(car_x=10.0, route=u_turn, destination=(10.0, 3.5))
+    assert not passing.check().arrived
+    back = make_world(car_x=12.0, car_y=3.5, route=u_turn, destination=(10.0, 3.5))
+    assert back.check().arrived
+
+
 def test_progress_grows_as_the_car_drives_the_road():
     """Ten seconds of gas move the car's progress along the route forward."""
     world = make_world()
