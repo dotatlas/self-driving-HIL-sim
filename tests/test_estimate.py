@@ -87,17 +87,18 @@ def test_a_parked_car_stays_put_in_its_own_mind():
 def drive_errors(seed: int) -> tuple[list[float], float, float]:
     """Drive the town with the pose sensors only; return the position errors and worst others."""
     world = load_map(TOWN, seed)
-    car, driver = world.car, DRIVERS["scripted"](world)
+    car = world.car
     car.sensors = [s for s in car.sensors if s.name in ("gnss", "imu", "wheels")]  # much faster
-    estimate = Estimate(car.x, car.y, car.heading)
+    driver = DRIVERS["scripted"](world)
+    estimate = driver.estimate
     position, heading, speed = [], 0.0, 0.0
     ending = None
     while ending is None:
-        ending = drive_step(world, driver)
-        estimate.update(car.sensors, DT)
-        position.append(math.dist((estimate.x, estimate.y), (car.x, car.y)))
-        heading = max(heading, abs(estimate.heading - car.heading))
-        speed = max(speed, abs(estimate.speed - car.speed))
+        x, y, true_heading, true_speed = car.x, car.y, car.heading, car.speed
+        ending = drive_step(world, driver)  # the estimate is of the pose before this step
+        position.append(math.dist((estimate.x, estimate.y), (x, y)))
+        heading = max(heading, abs(estimate.heading - true_heading))
+        speed = max(speed, abs(estimate.speed - true_speed))
     return position, heading, speed
 
 

@@ -105,7 +105,6 @@ class Window:
             self.info.history.append(self.info.ending)
         self.info = RunInfo(self.info.number + 1, None, self.info.history)
         self.world = load_map(self.menu.map_file(), self.menu.seed)
-        self.world.sense()
         self.driver = {**DRIVERS, **TRAINED}[self.menu.driver_name()](self.world)
         width, height = self.screen.get_size()
         self.camera = Camera(width, height, zoom=8.0 * height / 1080)  # same view at 1080p and 4K

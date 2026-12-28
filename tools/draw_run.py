@@ -10,8 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run from tools/, import hilsim
 
-from hilsim.drive import drive_step  # noqa: E402
-from hilsim.drivers import ScriptedDriver  # noqa: E402
+from hilsim.drive import DRIVERS, drive_step  # noqa: E402
 from hilsim.geometry import Point  # noqa: E402
 from hilsim.mapfile import load_map  # noqa: E402
 from hilsim.things import Building, Obstacle, Pedestrian  # noqa: E402
@@ -24,7 +23,7 @@ COLORS = {Building: "#9aa5b1", Obstacle: "#e8590c", Pedestrian: "#1c7ed6"}
 def run(map_file: Path, seed: int) -> tuple:
     """Drive one run and return the world at the end, the car's path and how the run ended."""
     world = load_map(map_file, seed)
-    driver = ScriptedDriver(world.route)
+    driver = DRIVERS["scripted"](world)
     trail = [(world.car.x, world.car.y)]
     while (ending := drive_step(world, driver)) is None:
         trail.append((world.car.x, world.car.y))

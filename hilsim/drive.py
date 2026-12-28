@@ -6,12 +6,11 @@ the owner derives what a run is and how it is scored in A4 (D15, D18).
 
 from collections.abc import Callable
 
-from hilsim.drivers import ScriptedDriver
-from hilsim.world import OFF_ROAD_LIMIT_S, TIME_LIMIT_S, World
+from hilsim.drivers import Driver, ScriptedPlanner
+from hilsim.world import DT, OFF_ROAD_LIMIT_S, TIME_LIMIT_S, World
 
-DT = 0.01  # s per tick (D10)
 DRIVERS: dict[str, Callable] = {
-    "scripted": lambda world: ScriptedDriver(world.route, world.cruise_speed),
+    "scripted": lambda world: Driver(ScriptedPlanner(world.route, world.cruise_speed), world),
 }
 # shortcut: empty until training (A5) saves trained drivers in policies/ and loads them here.
 TRAINED: dict[str, Callable] = {}

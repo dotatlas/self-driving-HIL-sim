@@ -1,41 +1,59 @@
-"""Drivers that are not learned. Every driver gives the same Controls from the same world."""
+"""Drivers: a planner that says where to go, and the shared tracker that makes the car go there.
+
+Every planner, scripted or learned, has plan(estimate, sensors) and returns a Plan (tracker.py).
+"""
 
 import math
 from dataclasses import dataclass
 
-from hilsim.car import Car, Controls, clamp
+from hilsim.car import Car, Controls
+from hilsim.estimate import Estimate
 from hilsim.path import Path
+from hilsim.tracker import PLAN_POINTS, PLAN_STEP_S, Plan, track
+from hilsim.world import DT, World
 
-COMFORT_DECEL = 2.0  # m/s^2 the scripted driver plans to stop with
+COMFORT_DECEL = 2.0  # m/s^2 the scripted planner plans to stop with
+
+
+class Driver:
+    """Drives the car with a planner, from the sensors only. It keeps the estimate and the plan."""
+
+    def __init__(self, planner, world: World) -> None:
+        """Start at the car's start pose, with the first sensor readings taken."""
+        world.sense()
+        car = world.car
+        self.planner = planner
+        self.estimate = Estimate(car.x, car.y, car.heading)
+        self.plan: Plan = []  # the latest one; the window draws it
+
+    def controls(self, car: Car) -> Controls:
+        """Return the controls for this step: update the estimate, plan, then track the plan."""
+        self.estimate.update(car.sensors, DT)
+        self.plan = self.planner.plan(self.estimate, car.sensors)
+        return track(self.plan, self.estimate, car.params)
 
 
 @dataclass
-class ScriptedDriver:
-    """Follows the route with pure pursuit and holds a cruise speed, stopping at the route's end.
+class ScriptedPlanner:
+    """Plans along the route at a cruise speed, slowing to stop at the route's end.
 
-    It exists to exercise the world before any learning; it does not look at sensors.
+    It exists to exercise the world before any learning; it does not look at what is around it.
     """
 
     route: Path
     cruise_speed: float = 8.0  # m/s
-    lookahead: float = 6.0  # m ahead on the route to steer toward
 
-    def controls(self, car: Car) -> Controls:
-        """Return the gas, brake and steering for this step."""
-        along, _ = self.route.project((car.x, car.y))
-        return Controls(*self.pedals(car, self.route.length - along), self.steering(car, along))
+    def plan(self, estimate: Estimate, sensors: list) -> Plan:
+        """Return the points the car would reach every PLAN_STEP_S along the route."""
+        along, _ = self.route.project((estimate.x, estimate.y))
+        points = []
+        for _ in range(PLAN_POINTS):
+            along += self.speed_at(along) * PLAN_STEP_S
+            x, y, _ = self.route.at(along)
+            points.append((*estimate.to_car(x, y), self.speed_at(along)))
+        return points
 
-    def steering(self, car: Car, along: float) -> float:
-        """Return the wheel angle whose arc passes a point ahead on the route (pure pursuit)."""
-        tx, ty, _ = self.route.at(along + self.lookahead)
-        bearing = math.atan2(ty - car.y, tx - car.x) - car.heading
-        bearing = math.atan2(math.sin(bearing), math.cos(bearing))
-        return math.atan2(2 * car.params.wheelbase * math.sin(bearing), self.lookahead)
-
-    def pedals(self, car: Car, remaining: float) -> tuple[float, float]:
-        """Return (gas, brake) to hold the cruise speed, slowing so it stops at the route's end."""
-        target = min(self.cruise_speed, math.sqrt(2 * COMFORT_DECEL * max(0.0, remaining - 1.0)))
-        if car.speed > target + 0.5:
-            return 0.0, clamp((car.speed - target) / 4, 0.0, 1.0)
-        steady_gas = (target + 0.6) / car.params.top_speed  # gas that holds target against drag
-        return clamp(steady_gas + 0.1 * (target - car.speed), 0.0, 1.0), 0.0
+    def speed_at(self, along: float) -> float:
+        """Return the speed to have there: cruise, or what still stops 1 m before the end."""
+        remaining = max(0.0, self.route.length - along - 1.0)
+        return min(self.cruise_speed, math.sqrt(2 * COMFORT_DECEL * remaining))

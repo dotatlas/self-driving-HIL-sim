@@ -3,7 +3,7 @@
 import time
 from pathlib import Path
 
-from hilsim.drivers import ScriptedDriver
+from hilsim.drive import DRIVERS
 from hilsim.mapfile import load_map
 
 TOWN = Path(__file__).resolve().parent.parent / "maps" / "town.yaml"
@@ -13,9 +13,10 @@ DT = 0.01
 def test_the_scripted_driver_reaches_the_destination_cleanly():
     """On the town map the scripted driver arrives cleanly, keeping to its own lane."""
     world = load_map(TOWN, seed=1)
-    driver = ScriptedDriver(world.route)
+    driver = DRIVERS["scripted"](world)
     for _ in range(round(120 / DT)):
         result = world.step(driver.controls(world.car), DT)
+        world.sense()
         assert result.hit is None, f"hit {result.hit} at t={world.time:.2f} s"
         assert not result.off_road, f"left the road at t={world.time:.2f} s"
         assert abs(result.lane_offset) < 0.5 and not result.wrong_side, f"t={world.time:.2f} s"
@@ -27,7 +28,7 @@ def test_the_scripted_driver_reaches_the_destination_cleanly():
 def test_headless_speed(capsys):
     """Report steps per second with every sensor read each step; fail only below the target."""
     world = load_map(TOWN, seed=1)
-    driver = ScriptedDriver(world.route)
+    driver = DRIVERS["scripted"](world)
     steps = 5000
     begin = time.perf_counter()
     for _ in range(steps):
